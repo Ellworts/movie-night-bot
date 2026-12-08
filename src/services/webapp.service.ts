@@ -68,7 +68,7 @@ export interface DeckResponseDto {
 
 export interface DecisionInput {
   film_id: string;
-  action: 'go' | 'skip' | 'seen' | 'watch';
+  action: 'go' | 'skip' | 'seen' | 'watch' | 'unwatch' | 'unshortlist';
   reaction?: ReactionType | null;
   film?: Partial<DeckFilmDto>;
 }
@@ -88,6 +88,7 @@ export interface SummaryResponseDto {
     year: number | null;
     letterboxdUri: string | null;
     tmdbId: number | null;
+    source: 'letterboxd' | 'bot';
   }>;
   watched: Array<{
     id: string;
@@ -101,6 +102,8 @@ export interface SummaryResponseDto {
     shortlist: number;
     watchlist: number;
     watched: number;
+    liked: number;
+    disliked: number;
   };
 }
 
@@ -428,6 +431,7 @@ export class WebAppService {
         letterboxdUri: string | null;
         tmdbId: number | null;
       }>;
+      watched: IWatchedEntry[];
       deckShortlist?: IDeckShortlistEntry[];
     },
     input: DecisionInput
@@ -481,6 +485,27 @@ export class WebAppService {
       };
     }
 
+    const fromWatched = user.watched.find((w) => w.id === input.film_id);
+    if (fromWatched) {
+      return {
+        id: fromWatched.id,
+        title: fromWatched.title,
+        originalTitle: fromWatched.title,
+        year: fromWatched.year,
+        genres: input.film?.genres || [],
+        genreIds: fromWatched.genreIds || input.film?.genreIds || [],
+        runtime: input.film?.runtime ?? null,
+        tmdbRating: input.film?.tmdbRating ?? null,
+        overview: input.film?.overview ?? null,
+        posterUrl: input.film?.posterUrl ?? null,
+        trailerUrl: input.film?.trailerUrl ?? null,
+        letterboxdUri: fromWatched.letterboxdUri,
+        tmdbId: fromWatched.tmdbId,
+        hue: computeHue(fromWatched.id),
+        addedAt: new Date(),
+      };
+    }
+
     if (input.film && typeof input.film.title === 'string' && input.film.title.trim()) {
       return {
         id: input.film_id,
@@ -509,16 +534,48 @@ export class WebAppService {
     input: DecisionInput
   ): Promise<DecisionResponseDto | null> {
     const user = await this.users.findOrCreateUser({ telegramId });
-    const resolved = this.resolveFilmPayload(user, input);
-    if (!resolved) {
-      return null;
-    }
 
     if (!user.deckShortlist) {
       user.deckShortlist = [];
     }
 
-    this.users.recordShownInSession(telegramId, resolved.id, resolved.genres);
+    if (input.action === 'unwatch') {
+      const prevLen = user.watchlist.length;
+      user.watchlist = user.watchlist.filter((w) => w.id !== input.film_id);
+      if (user.watchlist.length !== prevLen) {
+        await user.save();
+      }
+      return {
+        ok: true,
+        shortlistCount: user.deckShortlist.length,
+        watchlistCount: user.watchlist.length,
+        watchedCount: user.watched.length,
+      };
+    }
+
+    if (input.action === 'unshortlist') {
+      const prevLen = user.deckShortlist.length;
+      user.deckShortlist = user.deckShortlist.filter((s) => s.id !== input.film_id);
+      if (user.deckShortlist.length !== prevLen) {
+        await user.save();
+      }
+      return {
+        ok: true,
+        shortlistCount: user.deckShortlist.length,
+        watchlistCount: user.watchlist.length,
+        watchedCount: user.watched.length,
+      };
+    }
+
+    const resolved = this.resolveFilmPayload(user, input);
+    if (!resolved) {
+      return null;
+    }
+
+    const wasAlreadyWatched = user.watched.some((w) => w.id === resolved.id);
+    if (!(input.action === 'seen' && wasAlreadyWatched)) {
+      this.users.recordShownInSession(telegramId, resolved.id, resolved.genres);
+    }
 
     if (input.action === 'go') {
       const alreadyInShortlist = user.deckShortlist.some((s) => s.id === resolved.id);
@@ -611,14 +668,15 @@ export class WebAppService {
   public async getSummary(telegramId: number): Promise<SummaryResponseDto> {
     const user = await this.users.findOrCreateUser({ telegramId });
     const shortlist = [...(user.deckShortlist || [])].reverse();
-    const watchlist = [...user.watchlist].reverse().slice(0, 40).map((w) => ({
+    const watchlist = [...user.watchlist].reverse().slice(0, 250).map((w) => ({
       id: w.id,
       title: w.title,
       year: w.year,
       letterboxdUri: w.letterboxdUri,
       tmdbId: w.tmdbId,
+      source: w.source ?? 'letterboxd',
     }));
-    const watched = [...user.watched].reverse().slice(0, 40).map((w) => ({
+    const watched = [...user.watched].reverse().slice(0, 250).map((w) => ({
       id: w.id,
       title: w.title,
       year: w.year,
@@ -626,6 +684,13 @@ export class WebAppService {
       tmdbId: w.tmdbId,
       reaction: w.reaction,
     }));
+
+    let liked = 0;
+    let disliked = 0;
+    for (const w of user.watched) {
+      if (w.reaction === 'like') liked++;
+      else if (w.reaction === 'dislike') disliked++;
+    }
 
     return {
       shortlist,
@@ -635,6 +700,8 @@ export class WebAppService {
         shortlist: shortlist.length,
         watchlist: user.watchlist.length,
         watched: user.watched.length,
+        liked,
+        disliked,
       },
     };
   }

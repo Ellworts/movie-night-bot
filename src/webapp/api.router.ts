@@ -18,7 +18,7 @@ const WEBAPP_HTML_PATH = path.resolve(__dirname, '../../public/webapp.html');
 
 const decisionSchema = z.object({
   film_id: z.string().min(1),
-  action: z.enum(['go', 'skip', 'seen', 'watch']),
+  action: z.enum(['go', 'skip', 'seen', 'watch', 'unwatch', 'unshortlist']),
   reaction: z.enum(['like', 'dislike']).nullable().optional(),
   film: z
     .object({
