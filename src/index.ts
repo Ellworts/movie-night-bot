@@ -38,6 +38,16 @@ async function bootstrap(): Promise<void> {
       logger.warn({ err }, 'Could not set bot commands menu');
     });
 
+  void bot.api
+    .setChatMenuButton({ menu_button: { type: 'commands' } })
+    .catch(() => undefined);
+
+  void bot.api
+    .setMyShortDescription(
+      'Подбираю фильмы на вечер из Letterboxd Watchlist и под ваш вкус'
+    )
+    .catch(() => undefined);
+
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'Shutting down Movie Night Bot...');
     databaseCleanupService.stopPeriodicCleanup();

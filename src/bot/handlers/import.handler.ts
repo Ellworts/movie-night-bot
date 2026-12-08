@@ -45,13 +45,17 @@ export function buildLetterboxdConnectText(currentUsername?: string | null): str
 }
 
 export function buildLetterboxdConnectKeyboard(
-  currentUsername?: string | null
+  currentUsername?: string | null,
+  withForceReply: boolean = false
 ): InlineKeyboardMarkup {
   const kb = new SmartKeyboard();
   if (currentUsername) {
     kb.callback(`🔄 Обновить из @${currentUsername}`, 'lb:sync').row('center');
   }
   kb.callback('⬅️ В меню', 'nav:menu');
+  if (withForceReply && !currentUsername) {
+    kb.forceReply(true);
+  }
   return kb.toMarkup();
 }
 
@@ -100,7 +104,7 @@ export function registerImportHandlers(
     awaitingLetterboxdProfile.add(telegramId);
     const user = await usrSvc.findOrCreateUser({ telegramId });
     const text = buildLetterboxdConnectText(user.letterboxdUsername);
-    const kb = buildLetterboxdConnectKeyboard(user.letterboxdUsername);
+    const kb = buildLetterboxdConnectKeyboard(user.letterboxdUsername, !edit);
 
     if (edit && ctx.callbackQuery?.message && 'text' in ctx.callbackQuery.message) {
       await ctx
@@ -144,6 +148,8 @@ export function registerImportHandlers(
       );
       const html = formatSyncResultHtml(result);
       const kb = new SmartKeyboard()
+        .callback('🎯 Для вас', 'rec:smart')
+        .row('center')
         .callback('📋 Из Watchlist', 'rec:next')
         .callback('🎲 Случайный', 'rec:random')
         .row('center')

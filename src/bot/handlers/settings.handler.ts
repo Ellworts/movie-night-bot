@@ -228,10 +228,13 @@ export function registerSettingsHandlers(
     }
 
     const user = await usrSvc.findOrCreateUser({ telegramId });
+    const nextVal = !user.settings.genreDiversity;
     await usrSvc.updateSettings(telegramId, {
-      genreDiversity: !user.settings.genreDiversity,
+      genreDiversity: nextVal,
     });
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery({
+      text: `🎲 Разнообразие: ${nextVal ? 'Вкл' : 'Выкл'}`,
+    });
     await renderMainSettings(ctx, true);
   });
 
@@ -242,10 +245,13 @@ export function registerSettingsHandlers(
     }
 
     const user = await usrSvc.findOrCreateUser({ telegramId });
+    const nextVal = !user.settings.showWatchedDate;
     await usrSvc.updateSettings(telegramId, {
-      showWatchedDate: !user.settings.showWatchedDate,
+      showWatchedDate: nextVal,
     });
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery({
+      text: `📆 Дата в истории: ${nextVal ? 'Вкл' : 'Выкл'}`,
+    });
     await renderMainSettings(ctx, true);
   });
 
@@ -351,7 +357,9 @@ export function registerSettingsHandlers(
     const raw = ctx.match[1];
     const maxRuntime = raw === 'none' ? null : Number(raw);
     await usrSvc.updateSettings(telegramId, { maxRuntime });
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery({
+      text: maxRuntime ? `⏱ До ${maxRuntime} мин.` : '⏱ Любая длительность',
+    });
     await renderMainSettings(ctx, true);
   });
 
@@ -388,7 +396,15 @@ export function registerSettingsHandlers(
       rawTo === 'none' || rawTo === '0' ? null : Number(rawTo);
 
     await usrSvc.updateSettings(telegramId, { releaseYearFrom, releaseYearTo });
-    await ctx.answerCallbackQuery();
+    const periodLabel =
+      releaseYearFrom && releaseYearTo
+        ? `${releaseYearFrom}–${releaseYearTo}`
+        : releaseYearFrom
+          ? `с ${releaseYearFrom} г.`
+          : releaseYearTo
+            ? `до ${releaseYearTo} г.`
+            : 'Любой год';
+    await ctx.answerCallbackQuery({ text: `📅 ${periodLabel}` });
     await renderMainSettings(ctx, true);
   });
 
@@ -416,7 +432,9 @@ export function registerSettingsHandlers(
     const raw = ctx.match[1];
     const minRating = raw === 'none' ? null : Number(raw);
     await usrSvc.updateSettings(telegramId, { minRating });
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery({
+      text: minRating ? `⭐ Рейтинг: ${minRating}+` : '⭐ Любой рейтинг',
+    });
     await renderMainSettings(ctx, true);
   });
 }

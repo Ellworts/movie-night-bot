@@ -1,4 +1,5 @@
-import { InlineKeyboardMarkup, InlineKeyboardButton } from 'grammy/types';
+import { InlineKeyboard } from 'grammy';
+import { InlineKeyboardMarkup } from 'grammy/types';
 import { escapeHtml } from './formatters';
 
 export type ButtonStyle = 'primary' | 'success' | 'danger' | 'link';
@@ -9,12 +10,6 @@ export interface BotApi103ButtonOptions {
   disabled?: boolean;
   iconCustomEmojiId?: string;
 }
-
-export type BotApi103InlineButton = InlineKeyboardButton & {
-  style?: Exclude<ButtonStyle, 'link'>;
-  disabled?: Record<string, never>;
-  icon_custom_emoji_id?: string;
-};
 
 interface RichRowEntry {
   align: ButtonAlign;
@@ -28,22 +23,15 @@ interface RichRowEntry {
 }
 
 /**
- * Bot API 10.3 Button Builder ("Button Revolution").
- * Supports:
- * - Native button styles: 'primary' (blue), 'success' (green), 'danger' (red), 'link'
- * - Native DisabledButton (`disabled: {}`) for active tabs, locked states, and completed actions
- * - Native CopyTextButton (`copy_text: { text }`) for one-tap clipboard copy
- * - Custom row alignment (`left`, `center`, `right`) and `<tg-button-row>` Rich Message HTML generation
+ * Keyboard builder backed by grammY's native `InlineKeyboard` (with Bot API `style`, `disabled`, `copy_text`, `icon`, `force_reply`).
  */
 export class SmartKeyboard {
-  private rows: BotApi103InlineButton[][] = [[]];
+  private readonly kb = new InlineKeyboard();
   private richRows: RichRowEntry[] = [{ align: 'center', buttons: [] }];
 
-  private currentRow(): BotApi103InlineButton[] {
-    if (this.rows.length === 0) {
-      this.rows.push([]);
-    }
-    return this.rows[this.rows.length - 1];
+  private lastRowLength(): number {
+    const rows = this.kb.inline_keyboard;
+    return rows.length > 0 ? rows[rows.length - 1].length : 0;
   }
 
   private currentRichRow(): RichRowEntry {
@@ -53,21 +41,17 @@ export class SmartKeyboard {
     return this.richRows[this.richRows.length - 1];
   }
 
-  private applyCommonFields(
-    btn: Record<string, unknown>,
-    options?: BotApi103ButtonOptions
-  ): BotApi103InlineButton {
+  private applyCommonModifiers(options?: BotApi103ButtonOptions): void {
     if (options?.style && options.style !== 'link') {
-      btn.style = options.style;
+      this.kb.style(options.style);
     }
     if (options?.iconCustomEmojiId) {
-      btn.icon_custom_emoji_id = options.iconCustomEmojiId;
+      this.kb.icon(options.iconCustomEmojiId);
     }
-    return btn as unknown as BotApi103InlineButton;
   }
 
   /**
-   * Adds a callback button (or converts it into a Bot API 10.3 DisabledButton if `options.disabled` is true).
+   * Adds a callback button (or a native `DisabledButton` if `options.disabled` is true).
    */
   public callback(
     text: string,
@@ -78,14 +62,8 @@ export class SmartKeyboard {
       return this.disabled(text, options);
     }
 
-    const btn = this.applyCommonFields(
-      {
-        text,
-        callback_data: data,
-      },
-      options
-    );
-    this.currentRow().push(btn);
+    this.kb.text(text, data);
+    this.applyCommonModifiers(options);
     this.currentRichRow().buttons.push({
       text,
       type: 'callback_data',
@@ -96,21 +74,15 @@ export class SmartKeyboard {
   }
 
   /**
-   * Adds a URL button with optional Bot API 10.3 styling.
+   * Adds a URL button with optional Bot API styling.
    */
   public url(text: string, url: string, options?: BotApi103ButtonOptions): this {
     if (options?.disabled) {
       return this.disabled(text, options);
     }
 
-    const btn = this.applyCommonFields(
-      {
-        text,
-        url,
-      },
-      options
-    );
-    this.currentRow().push(btn);
+    this.kb.url(text, url);
+    this.applyCommonModifiers(options);
     this.currentRichRow().buttons.push({
       text,
       type: 'url',
@@ -121,7 +93,7 @@ export class SmartKeyboard {
   }
 
   /**
-   * Adds a native copy_text button that copies `textToCopy` to the user's clipboard in one tap.
+   * Adds a native `copy_text` button that copies `textToCopy` to clipboard in one tap.
    */
   public copyText(
     text: string,
@@ -132,35 +104,24 @@ export class SmartKeyboard {
       return this.disabled(text, options);
     }
 
-    const btn = this.applyCommonFields(
-      {
-        text,
-        copy_text: { text: textToCopy.slice(0, 256) },
-      },
-      options
-    );
-    this.currentRow().push(btn);
+    const clipped = textToCopy.slice(0, 256);
+    this.kb.copyText(text, clipped);
+    this.applyCommonModifiers(options);
     this.currentRichRow().buttons.push({
       text,
       type: 'copy_text',
-      payload: textToCopy.slice(0, 256),
+      payload: clipped,
       style: options?.style,
     });
     return this;
   }
 
   /**
-   * Adds a Bot API 10.3 DisabledButton (`disabled: {}`) that renders as non-interactive in Telegram.
+   * Adds a native `DisabledButton` (`disabled: {}`) that renders as non-interactive in Telegram.
    */
   public disabled(text: string, options?: Omit<BotApi103ButtonOptions, 'disabled'>): this {
-    const btn = this.applyCommonFields(
-      {
-        text,
-        disabled: {},
-      },
-      options
-    );
-    this.currentRow().push(btn);
+    this.kb.disabled(text);
+    this.applyCommonModifiers(options);
     this.currentRichRow().buttons.push({
       text,
       type: 'disabled',
@@ -174,8 +135,8 @@ export class SmartKeyboard {
    * Starts a new button row with optional horizontal alignment (`left`, `center`, `right`).
    */
   public row(align: ButtonAlign = 'center'): this {
-    if (this.currentRow().length > 0) {
-      this.rows.push([]);
+    if (this.lastRowLength() > 0) {
+      this.kb.row();
       this.richRows.push({ align, buttons: [] });
     } else {
       this.currentRichRow().align = align;
@@ -184,17 +145,51 @@ export class SmartKeyboard {
   }
 
   /**
-   * Builds standard InlineKeyboardMarkup with Bot API 10.3 extensions (`style`, `disabled`, `copy_text`).
+   * Requests clients to show the reply interface when this message is sent.
+   * NOTE: Only use with `ctx.reply()`, NEVER with `editMessage*` (Telegram forbids `force_reply` on edits).
    */
-  public toMarkup(): InlineKeyboardMarkup {
-    const nonEmptyRows = this.rows.filter((r) => r.length > 0);
-    return {
-      inline_keyboard: nonEmptyRows,
-    };
+  public forceReply(enabled: boolean = true): this {
+    this.kb.forceReply(enabled);
+    return this;
   }
 
   /**
-   * Renders `<tg-button-row>` and `<tg-button>` HTML blocks for Bot API 10.3 Rich Messages.
+   * Appends a compact 3-button pagination row (`⬅️ | page / totalPages | ➡️`) when `totalPages > 1`.
+   * Does nothing when `totalPages <= 1`.
+   */
+  public paginationRow(
+    page: number,
+    totalPages: number,
+    prevCallback: string,
+    nextCallback: string
+  ): this {
+    if (totalPages <= 1) {
+      return this;
+    }
+    if (this.lastRowLength() > 0) {
+      this.row('center');
+    }
+    return this.callback('⬅️', prevCallback, { disabled: page <= 1 })
+      .disabled(`${page} / ${totalPages}`)
+      .callback('➡️', nextCallback, { disabled: page >= totalPages });
+  }
+
+  /**
+   * Builds standard `InlineKeyboardMarkup` using grammY's native `InlineKeyboard`.
+   */
+  public toMarkup(): InlineKeyboardMarkup {
+    const nonEmptyRows = this.kb.inline_keyboard.filter((r) => r.length > 0);
+    const markup: InlineKeyboardMarkup = {
+      inline_keyboard: nonEmptyRows,
+    };
+    if (this.kb.force_reply) {
+      markup.force_reply = true;
+    }
+    return markup;
+  }
+
+  /**
+   * Renders `<tg-button-row>` and `<tg-button>` HTML blocks for Rich Messages.
    */
   public toRichHtml(): string {
     const nonEmpty = this.richRows.filter((r) => r.buttons.length > 0);
@@ -224,4 +219,3 @@ export class SmartKeyboard {
       .join('\n');
   }
 }
-

@@ -1,6 +1,10 @@
 import { Bot, Context } from 'grammy';
 import { InlineKeyboardMarkup } from 'grammy/types';
+import { historyService } from '../../services/history.service';
+import { tasteService } from '../../services/taste.service';
+import { userService } from '../../services/user.service';
 import { SmartKeyboard } from '../uiKit';
+import { formatMainMenuHtml, MainMenuStats } from '../formatters';
 
 export const TMDB_ATTRIBUTION_TEXT =
   'This product uses the TMDB API but is not endorsed or certified by TMDB.';
@@ -19,17 +23,32 @@ export function buildMainMenuKeyboard(): InlineKeyboardMarkup {
     .toMarkup();
 }
 
-export function buildMainMenuText(firstName?: string): string {
-  const greeting = firstName ? `, ${firstName}` : '';
-  return [
-    `🍿 <b>Movie Night Bot</b>`,
-    `Привет${greeting}! Выбери режим подбора фильма или открой нужный раздел:`,
-  ].join('\n\n');
+export function buildMainMenuText(firstName?: string, stats?: MainMenuStats): string {
+  return formatMainMenuHtml(firstName, stats);
+}
+
+async function getMenuStatsForUser(telegramId?: number): Promise<MainMenuStats | undefined> {
+  if (!telegramId) {
+    return undefined;
+  }
+  const [user, summary] = await Promise.all([
+    userService.findOrCreateUser({ telegramId }),
+    historyService.getUserHistorySummary(telegramId),
+  ]);
+  const profile = tasteService.getProfile(user);
+  return {
+    watchlistCount: summary.watchlistCount,
+    watchedCount: summary.watchedCount,
+    ratedCount: profile.ratedCount,
+    unratedCount: summary.unratedCount,
+    letterboxdUsername: summary.letterboxdUsername,
+  };
 }
 
 export function registerStartHandlers(bot: Bot<Context>): void {
   bot.command('start', async (ctx) => {
-    await ctx.reply(buildMainMenuText(ctx.from?.first_name), {
+    const stats = await getMenuStatsForUser(ctx.from?.id).catch(() => undefined);
+    await ctx.reply(buildMainMenuText(ctx.from?.first_name, stats), {
       parse_mode: 'HTML',
       reply_markup: buildMainMenuKeyboard(),
     });
@@ -37,16 +56,40 @@ export function registerStartHandlers(bot: Bot<Context>): void {
 
   bot.callbackQuery('nav:menu', async (ctx) => {
     await ctx.answerCallbackQuery();
-    const text = buildMainMenuText(ctx.from?.first_name);
+    const stats = await getMenuStatsForUser(ctx.from?.id).catch(() => undefined);
+    const text = buildMainMenuText(ctx.from?.first_name, stats);
     const kb = buildMainMenuKeyboard();
 
-    if (ctx.callbackQuery.message && 'text' in ctx.callbackQuery.message) {
+    const msg = ctx.callbackQuery.message;
+    if (msg && 'text' in msg) {
       await ctx
-        .editMessageText(text, { parse_mode: 'HTML', reply_markup: kb })
-        .catch(() => ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb }));
-    } else {
-      await ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb });
+        .editMessageText(text, {
+          parse_mode: 'HTML',
+          link_preview_options: { is_disabled: true },
+          reply_markup: kb,
+        })
+        .catch(() =>
+          ctx.reply(text, {
+            parse_mode: 'HTML',
+            link_preview_options: { is_disabled: true },
+            reply_markup: kb,
+          })
+        );
+      return;
     }
+
+    if (msg && 'photo' in msg) {
+      const caption = msg.caption || '';
+      if (!caption.includes('Выбрано на вечер')) {
+        await ctx.deleteMessage().catch(() => undefined);
+      }
+    }
+
+    await ctx.reply(text, {
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+      reply_markup: kb,
+    });
   });
 
   bot.command('help', async (ctx) => {

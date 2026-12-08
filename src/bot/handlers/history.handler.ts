@@ -49,8 +49,7 @@ export function buildWatchlistPaginationKeyboard(
   totalPages: number
 ): InlineKeyboardMarkup {
   return new SmartKeyboard()
-    .callback('⬅️ Назад', `hist:wl:${page - 1}`, { disabled: page <= 1 })
-    .callback('Вперёд ➡️', `hist:wl:${page + 1}`, { disabled: page >= totalPages })
+    .paginationRow(page, totalPages, `hist:wl:${page - 1}`, `hist:wl:${page + 1}`)
     .row('center')
     .callback('⬅️ История', 'hist:summary')
     .toMarkup();
@@ -62,11 +61,12 @@ export function buildHistoryTabPaginationKeyboard(
   totalPages: number,
   totalCount: number
 ): InlineKeyboardMarkup {
-  const kb = new SmartKeyboard()
-    .callback('⬅️ Назад', `hist:tab:${type}:${page - 1}`, { disabled: page <= 1 })
-    .callback('Вперёд ➡️', `hist:tab:${type}:${page + 1}`, {
-      disabled: page >= totalPages,
-    });
+  const kb = new SmartKeyboard().paginationRow(
+    page,
+    totalPages,
+    `hist:tab:${type}:${page - 1}`,
+    `hist:tab:${type}:${page + 1}`
+  );
 
   if (
     totalCount > 0 &&
@@ -94,11 +94,12 @@ export function buildRateableMovieKeyboard(
     .callback('👎', `hist:rate:set:${index}:dislike:${movieId}`, {
       style: 'danger',
     })
-    .row('center')
-    .callback('⬅️ Назад', `hist:rate:view:${index - 1}`, { disabled: index <= 0 })
-    .callback('Вперёд ➡️', `hist:rate:view:${index + 1}`, {
-      disabled: index >= totalCount - 1,
-    })
+    .paginationRow(
+      index + 1,
+      totalCount,
+      `hist:rate:view:${index - 1}`,
+      `hist:rate:view:${index + 1}`
+    )
     .row('center')
     .callback('⬅️ История', 'hist:summary')
     .toMarkup();
@@ -429,7 +430,8 @@ export function registerHistoryHandlers(
       await ctx.answerCallbackQuery();
 
       const kb = new SmartKeyboard()
-        .callback('⬅️ Назад к списку', `hist:tab:${tabType}:${page}`)
+        .callback('⬅️ Отмена', `hist:tab:${tabType}:${page}`)
+        .forceReply(true)
         .toMarkup();
 
       await ctx.reply(

@@ -1,5 +1,5 @@
-import { Bot, Context } from 'grammy';
-import { InlineKeyboardMarkup } from 'grammy/types';
+import { Bot, Context, InputMediaBuilder } from 'grammy';
+import { InlineKeyboardMarkup, LinkPreviewOptions } from 'grammy/types';
 import { ReactionType } from '../../models/User';
 import { MovieCardData, tmdbService } from '../../services/tmdb.service';
 import { tasteService } from '../../services/taste.service';
@@ -15,53 +15,77 @@ import {
   feedbackQueueManager,
 } from '../../queues/feedback.queue';
 import { SmartKeyboard } from '../uiKit';
-import { escapeHtml, formatMovieCardHtml } from '../formatters';
+import { formatMovieCardHtml } from '../formatters';
 import { logger } from '../../utils/logger';
 
-export type CardActionState = 'active' | 'accepted' | 'watched';
+export type CardActionState = 'active' | 'accepted' | 'rating_watched';
+
+function getModeShort(mode: RecommendationMode): 'w' | 'r' | 's' {
+  if (mode === 'random') return 'r';
+  if (mode === 'smart') return 's';
+  return 'w';
+}
+
+function parseModeShort(short?: string): RecommendationMode {
+  if (short === 'r') return 'random';
+  if (short === 's') return 'smart';
+  return 'watchlist';
+}
 
 export function buildRecommendationKeyboard(
-  movie: { id: string },
+  movie: { id: string; title?: string; year?: number | null },
   mode: RecommendationMode = 'watchlist',
   actionState: CardActionState = 'active',
   inWatchlist: boolean = mode === 'watchlist'
 ): InlineKeyboardMarkup {
   const movieId = movie.id;
-  const nextCallback =
-    mode === 'random' ? 'rec:random' : mode === 'smart' ? 'rec:smart' : 'rec:next';
-  const modeShort = mode === 'random' ? 'r' : mode === 'smart' ? 's' : 'w';
+  const modeShort = getModeShort(mode);
 
   const kb = new SmartKeyboard();
 
   if (actionState === 'accepted') {
-    kb.disabled('✅ Выбрано на вечер')
-      .callback('Что-то другое', nextCallback, { style: 'primary' })
-      .row('center')
-      .callback('⬅️ В меню', 'nav:menu');
+    kb.disabled('🍿 Выбрано на вечер')
+      .callback('Ещё вариант', `rec:more:${modeShort}`, { style: 'primary' })
+      .row('center');
+
+    if (movie.title) {
+      const copyTitle = movie.year ? `${movie.title} (${movie.year})` : movie.title;
+      kb.copyText('📋 Скопировать название', copyTitle);
+    }
+    kb.callback('⬅️ В меню', 'nav:menu');
     return kb.toMarkup();
   }
 
-  if (actionState === 'watched') {
-    kb.disabled('👁 Просмотрено')
-      .callback('Что-то другое', nextCallback, { style: 'primary' })
+  if (actionState === 'rating_watched') {
+    return kb
+      .callback('👍 Понравился', `rec:rate:${modeShort}:like:${movieId}`, {
+        style: 'success',
+      })
+      .callback('👎 Не зашёл', `rec:rate:${modeShort}:dislike:${movieId}`, {
+        style: 'danger',
+      })
       .row('center')
-      .callback('⬅️ В меню', 'nav:menu');
-    return kb.toMarkup();
+      .callback('⏭ Пропустить без оценки', `rec:skip:${modeShort}:${movieId}`, {
+        style: 'primary',
+      })
+      .row('center')
+      .callback('⬅️ В меню', 'nav:menu')
+      .toMarkup();
   }
 
   // Row 1 (2 columns): А давай! | Что-то другое
-  kb.callback('А давай!', `rec:accept:${movieId}`, { style: 'success' }).callback(
-    'Что-то другое',
-    `rec:skip:${modeShort}:${movieId}`,
-    { style: 'primary' }
-  );
+  kb.callback('А давай!', `rec:accept:${modeShort}:${movieId}`, {
+    style: 'success',
+  }).callback('Что-то другое', `rec:skip:${modeShort}:${movieId}`, {
+    style: 'primary',
+  });
 
   // Row 2 (spanning full width): Уже смотрел(а)
   kb.row('center').callback('Уже смотрел(а)', `rec:watched:${modeShort}:${movieId}`, {
     style: 'danger',
   });
 
-  // Row 3 (spanning full width): Добавить в Watchlist / Убрать из Watchlist
+  // Row 3 (spanning full width, neutral): Добавить в Watchlist / Убрать из Watchlist
   if (inWatchlist) {
     kb.row('center').callback(
       '➖ Убрать из Watchlist',
@@ -74,7 +98,7 @@ export function buildRecommendationKeyboard(
     );
   }
 
-  // Row 4 (spanning full width): ⬅️ В меню
+  // Row 4 (spanning full width, neutral): ⬅️ В меню
   kb.row('center').callback('⬅️ В меню', 'nav:menu');
 
   return kb.toMarkup();
@@ -84,46 +108,128 @@ export function buildWatchedRateKeyboard(
   movieId: string,
   mode: RecommendationMode
 ): InlineKeyboardMarkup {
-  const modeShort = mode === 'random' ? 'r' : mode === 'smart' ? 's' : 'w';
+  const modeShort = getModeShort(mode);
   return new SmartKeyboard()
-    .callback('👍', `rec:rate:${modeShort}:like:${movieId}`, { style: 'success' })
-    .callback('👎', `rec:rate:${modeShort}:dislike:${movieId}`, { style: 'danger' })
+    .callback('👍 Понравился', `rec:rate:${modeShort}:like:${movieId}`, {
+      style: 'success',
+    })
+    .callback('👎 Не зашёл', `rec:rate:${modeShort}:dislike:${movieId}`, {
+      style: 'danger',
+    })
+    .row('center')
+    .callback('⏭ Пропустить без оценки', `rec:skip:${modeShort}:${movieId}`, {
+      style: 'primary',
+    })
     .row('center')
     .callback('⬅️ В меню', 'nav:menu')
     .toMarkup();
+}
+
+async function replyOrEditText(
+  ctx: Context,
+  html: string,
+  keyboard: InlineKeyboardMarkup,
+  linkPreviewOptions: LinkPreviewOptions,
+  editInPlace: boolean
+): Promise<void> {
+  const msg = ctx.callbackQuery?.message;
+  if (editInPlace && msg) {
+    if ('text' in msg) {
+      try {
+        await ctx.editMessageText(html, {
+          parse_mode: 'HTML',
+          link_preview_options: linkPreviewOptions,
+          reply_markup: keyboard,
+        });
+        return;
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : '';
+        if (errMsg.includes('message is not modified')) {
+          return;
+        }
+        await ctx.reply(html, {
+          parse_mode: 'HTML',
+          link_preview_options: linkPreviewOptions,
+          reply_markup: keyboard,
+        });
+        return;
+      }
+    } else {
+      await ctx.deleteMessage().catch(() => undefined);
+      await ctx.reply(html, {
+        parse_mode: 'HTML',
+        link_preview_options: linkPreviewOptions,
+        reply_markup: keyboard,
+      });
+      return;
+    }
+  }
+
+  await ctx.reply(html, {
+    parse_mode: 'HTML',
+    link_preview_options: linkPreviewOptions,
+    reply_markup: keyboard,
+  });
 }
 
 export async function sendMovieRecommendationCard(
   ctx: Context,
   movie: MovieCardData,
   mode: RecommendationMode = 'watchlist',
-  reason?: string | null
+  reason?: string | null,
+  options?: { editInPlace?: boolean; inWatchlist?: boolean }
 ): Promise<void> {
-  const keyboard = buildRecommendationKeyboard(
-    movie,
-    mode,
-    'active',
-    mode === 'watchlist'
-  );
+  const inWatchlist = options?.inWatchlist ?? mode === 'watchlist';
+  const editInPlace = options?.editInPlace ?? Boolean(ctx.callbackQuery?.message);
+  const keyboard = buildRecommendationKeyboard(movie, mode, 'active', inWatchlist);
 
-  // 1. If a suitable YouTube trailer exists, send text with YouTube link preview enabled
+  // 1. If a suitable YouTube trailer exists, send/edit text with trailer preview above text
   if (movie.trailerUrl) {
     const html = formatMovieCardHtml(movie, true, reason);
-    await ctx.reply(html, {
-      parse_mode: 'HTML',
-      link_preview_options: {
+    await replyOrEditText(
+      ctx,
+      html,
+      keyboard,
+      {
         is_disabled: false,
         url: movie.trailerUrl,
         prefer_large_media: true,
+        show_above_text: true,
       },
-      reply_markup: keyboard,
-    });
+      editInPlace
+    );
     return;
   }
 
   // 2. If no trailer is available, use movie poster if present
   if (movie.posterUrl) {
     const caption = formatMovieCardHtml(movie, false, reason);
+    if (editInPlace && ctx.callbackQuery?.message) {
+      try {
+        await ctx.editMessageMedia(
+          InputMediaBuilder.photo(movie.posterUrl, {
+            caption,
+            parse_mode: 'HTML',
+          }),
+          { reply_markup: keyboard }
+        );
+        return;
+      } catch (err) {
+        logger.warn(
+          { err, posterUrl: movie.posterUrl, movieId: movie.id },
+          'Failed to edit message media with poster; falling back to text'
+        );
+        await replyOrEditText(
+          ctx,
+          caption,
+          keyboard,
+          { is_disabled: true },
+          true
+        );
+        return;
+      }
+    }
+
     try {
       await ctx.replyWithPhoto(movie.posterUrl, {
         caption,
@@ -141,11 +247,13 @@ export async function sendMovieRecommendationCard(
 
   // 3. Fallback when neither trailer nor poster is available
   const fallbackHtml = formatMovieCardHtml(movie, false, reason);
-  await ctx.reply(fallbackHtml, {
-    parse_mode: 'HTML',
-    link_preview_options: { is_disabled: true },
-    reply_markup: keyboard,
-  });
+  await replyOrEditText(
+    ctx,
+    fallbackHtml,
+    keyboard,
+    { is_disabled: true },
+    editInPlace
+  );
 }
 
 export function registerRecommendHandlers(
@@ -155,10 +263,17 @@ export function registerRecommendHandlers(
   queueMgr: FeedbackQueueManager = feedbackQueueManager,
   feedbackSvc: FeedbackService = feedbackService
 ): void {
-  async function handleWatchlistRecommend(ctx: Context): Promise<void> {
+  async function handleWatchlistRecommend(
+    ctx: Context,
+    editInPlace: boolean = Boolean(ctx.callbackQuery?.message)
+  ): Promise<void> {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
+    }
+
+    if (!editInPlace) {
+      void ctx.replyWithChatAction('typing').catch(() => undefined);
     }
 
     const outcome = await recSvc.getRecommendation(telegramId);
@@ -170,9 +285,12 @@ export function registerRecommendHandlers(
         .row('center')
         .callback('⬅️ В меню', 'nav:menu')
         .toMarkup();
-      await ctx.reply(
+      await replyOrEditText(
+        ctx,
         '📭 Ваш Watchlist пуст.\n\nОтправьте ссылку на свой профиль <b>Letterboxd</b> или попробуйте случайный подбор:',
-        { parse_mode: 'HTML', reply_markup: kb }
+        kb,
+        { is_disabled: true },
+        editInPlace
       );
       return;
     }
@@ -184,9 +302,12 @@ export function registerRecommendHandlers(
         .row('center')
         .callback('⬅️ В меню', 'nav:menu')
         .toMarkup();
-      await ctx.reply(
+      await replyOrEditText(
+        ctx,
         '🔍 В Watchlist не нашлось фильмов под текущие фильтры.\n\nПопробуйте изменить настройки или выбрать случайный фильм:',
-        { parse_mode: 'HTML', reply_markup: kb }
+        kb,
+        { is_disabled: true },
+        editInPlace
       );
       return;
     }
@@ -198,9 +319,12 @@ export function registerRecommendHandlers(
         .row('center')
         .callback('⬅️ В меню', 'nav:menu')
         .toMarkup();
-      await ctx.reply(
+      await replyOrEditText(
+        ctx,
         `🏁 В этой сессии показаны все подходящие фильмы из Watchlist (${outcome.totalMatching} шт.).`,
-        { parse_mode: 'HTML', reply_markup: kb }
+        kb,
+        { is_disabled: true },
+        editInPlace
       );
       return;
     }
@@ -209,13 +333,23 @@ export function registerRecommendHandlers(
       return;
     }
 
-    await sendMovieRecommendationCard(ctx, outcome.movie, 'watchlist', outcome.reason);
+    await sendMovieRecommendationCard(ctx, outcome.movie, 'watchlist', outcome.reason, {
+      editInPlace,
+      inWatchlist: outcome.inWatchlist ?? true,
+    });
   }
 
-  async function handleRandomRecommend(ctx: Context): Promise<void> {
+  async function handleRandomRecommend(
+    ctx: Context,
+    editInPlace: boolean = Boolean(ctx.callbackQuery?.message)
+  ): Promise<void> {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
+    }
+
+    if (!editInPlace) {
+      void ctx.replyWithChatAction('typing').catch(() => undefined);
     }
 
     try {
@@ -228,14 +362,20 @@ export function registerRecommendHandlers(
           .row('center')
           .callback('⬅️ В меню', 'nav:menu')
           .toMarkup();
-        await ctx.reply(
+        await replyOrEditText(
+          ctx,
           '🔍 Не удалось найти случайные фильмы под текущие фильтры.',
-          { parse_mode: 'HTML', reply_markup: kb }
+          kb,
+          { is_disabled: true },
+          editInPlace
         );
         return;
       }
 
-      await sendMovieRecommendationCard(ctx, outcome.movie, 'random', outcome.reason);
+      await sendMovieRecommendationCard(ctx, outcome.movie, 'random', outcome.reason, {
+        editInPlace,
+        inWatchlist: outcome.inWatchlist ?? false,
+      });
     } catch (err) {
       logger.error({ err, telegramId }, 'Failed to get random discover recommendation');
       await ctx.reply(
@@ -244,10 +384,17 @@ export function registerRecommendHandlers(
     }
   }
 
-  async function handleSmartRecommend(ctx: Context): Promise<void> {
+  async function handleSmartRecommend(
+    ctx: Context,
+    editInPlace: boolean = Boolean(ctx.callbackQuery?.message)
+  ): Promise<void> {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
+    }
+
+    if (!editInPlace) {
+      void ctx.replyWithChatAction('typing').catch(() => undefined);
     }
 
     try {
@@ -260,14 +407,20 @@ export function registerRecommendHandlers(
           .row('center')
           .callback('⬅️ В меню', 'nav:menu')
           .toMarkup();
-        await ctx.reply(
+        await replyOrEditText(
+          ctx,
           '🔍 Не нашлось персональных рекомендаций под текущие фильтры.',
-          { parse_mode: 'HTML', reply_markup: kb }
+          kb,
+          { is_disabled: true },
+          editInPlace
         );
         return;
       }
 
-      await sendMovieRecommendationCard(ctx, outcome.movie, 'smart', outcome.reason);
+      await sendMovieRecommendationCard(ctx, outcome.movie, 'smart', outcome.reason, {
+        editInPlace,
+        inWatchlist: outcome.inWatchlist ?? false,
+      });
     } catch (err) {
       logger.error({ err, telegramId }, 'Failed to get smart recommendation');
       await ctx.reply(
@@ -276,31 +429,52 @@ export function registerRecommendHandlers(
     }
   }
 
+  async function dispatchByMode(
+    ctx: Context,
+    mode: RecommendationMode,
+    editInPlace: boolean
+  ): Promise<void> {
+    if (mode === 'random') {
+      await handleRandomRecommend(ctx, editInPlace);
+    } else if (mode === 'smart') {
+      await handleSmartRecommend(ctx, editInPlace);
+    } else {
+      await handleWatchlistRecommend(ctx, editInPlace);
+    }
+  }
+
   bot.command('recommend', async (ctx) => {
-    await handleWatchlistRecommend(ctx);
+    await handleWatchlistRecommend(ctx, false);
   });
 
   bot.command('random', async (ctx) => {
-    await handleRandomRecommend(ctx);
+    await handleRandomRecommend(ctx, false);
   });
 
   bot.command('foryou', async (ctx) => {
-    await handleSmartRecommend(ctx);
+    await handleSmartRecommend(ctx, false);
   });
 
   bot.callbackQuery('rec:next', async (ctx) => {
     await ctx.answerCallbackQuery();
-    await handleWatchlistRecommend(ctx);
+    await handleWatchlistRecommend(ctx, true);
   });
 
   bot.callbackQuery('rec:random', async (ctx) => {
     await ctx.answerCallbackQuery();
-    await handleRandomRecommend(ctx);
+    await handleRandomRecommend(ctx, true);
   });
 
   bot.callbackQuery('rec:smart', async (ctx) => {
     await ctx.answerCallbackQuery();
-    await handleSmartRecommend(ctx);
+    await handleSmartRecommend(ctx, true);
+  });
+
+  // «Ещё вариант» after accepting a movie: sends a NEW card below so the accepted one stays visible
+  bot.callbackQuery(/^rec:more:(w|r|s)$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const mode = parseModeShort(ctx.match[1]);
+    await dispatchByMode(ctx, mode, false);
   });
 
   bot.callbackQuery(/^rec:skip:(w|r|s):([a-fA-F0-9]{12})$/, async (ctx) => {
@@ -309,7 +483,7 @@ export function registerRecommendHandlers(
       return;
     }
 
-    const modeShort = ctx.match[1];
+    const mode = parseModeShort(ctx.match[1]);
     const movieId = ctx.match[2];
 
     await ctx.answerCallbackQuery();
@@ -319,13 +493,7 @@ export function registerRecommendHandlers(
       void tasteService.recordImplicit(telegramId, cached.genreIds, -0.1);
     }
 
-    if (modeShort === 'r') {
-      await handleRandomRecommend(ctx);
-    } else if (modeShort === 's') {
-      await handleSmartRecommend(ctx);
-    } else {
-      await handleWatchlistRecommend(ctx);
-    }
+    await dispatchByMode(ctx, mode, true);
   });
 
   bot.callbackQuery('rec:reset_session', async (ctx) => {
@@ -335,7 +503,7 @@ export function registerRecommendHandlers(
     }
     usrSvc.resetSession(telegramId);
     await ctx.answerCallbackQuery({ text: 'Сессия обновлена' });
-    await handleWatchlistRecommend(ctx);
+    await handleWatchlistRecommend(ctx, true);
   });
 
   // Button «➕ Добавить в Watchlist»
@@ -345,8 +513,7 @@ export function registerRecommendHandlers(
       return;
     }
 
-    const mode: RecommendationMode =
-      ctx.match[1] === 'r' ? 'random' : ctx.match[1] === 's' ? 'smart' : 'watchlist';
+    const mode = parseModeShort(ctx.match[1]);
     const movieId = ctx.match[2];
     const res = await recSvc.addToWatchlist(telegramId, movieId);
     if (!res) {
@@ -379,8 +546,7 @@ export function registerRecommendHandlers(
       return;
     }
 
-    const mode: RecommendationMode =
-      ctx.match[1] === 'r' ? 'random' : ctx.match[1] === 's' ? 'smart' : 'watchlist';
+    const mode = parseModeShort(ctx.match[1]);
     const movieId = ctx.match[2];
     const res = await recSvc.removeFromWatchlist(telegramId, movieId);
     if (!res) {
@@ -404,16 +570,14 @@ export function registerRecommendHandlers(
     }
   });
 
-  // Button «Уже смотрел(а)» -> marks watched and asks 👍 / 👎
+  // Button «Уже смотрел(а)» -> switches keyboard in-place to inline 👍 / 👎 rating
   bot.callbackQuery(/^rec:watched:(w|r|s):([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
     }
 
-    const modeShort = ctx.match[1];
-    const mode: RecommendationMode =
-      modeShort === 'r' ? 'random' : modeShort === 's' ? 'smart' : 'watchlist';
+    const mode = parseModeShort(ctx.match[1]);
     const movieId = ctx.match[2];
 
     const res = await recSvc.markAlreadyWatched(telegramId, movieId);
@@ -425,71 +589,51 @@ export function registerRecommendHandlers(
       return;
     }
 
-    const { watchedEntry, movie } = res;
-    const yearStr = movie.year ? ` (${movie.year})` : '';
-
-    await ctx.answerCallbackQuery();
+    await ctx.answerCallbackQuery({
+      text: '👁 Отмечено просмотренным — оцените фильм',
+    });
 
     if (ctx.callbackQuery.message) {
       await ctx
         .editMessageReplyMarkup({
-          reply_markup: buildRecommendationKeyboard(movie, mode, 'watched'),
+          reply_markup: buildRecommendationKeyboard(
+            res.movie,
+            mode,
+            'rating_watched',
+            false
+          ),
         })
         .catch(() => undefined);
     }
-
-    await ctx.reply(
-      `🎬 <b>«${escapeHtml(movie.title)}»${yearStr}</b>\nПонравился фильм?`,
-      {
-        parse_mode: 'HTML',
-        reply_markup: buildWatchedRateKeyboard(watchedEntry.id, mode),
-      }
-    );
   });
 
-  // Rating 👍 / 👎 right after «Уже смотрел(а)» -> saves rating and sends next movie
+  // Rating 👍 / 👎 right in the card -> saves rating and smoothly shows next movie in-place
   bot.callbackQuery(/^rec:rate:(w|r|s):(like|dislike):([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
     }
 
-    const modeShort = ctx.match[1];
+    const mode = parseModeShort(ctx.match[1]);
     const reaction = ctx.match[2] as ReactionType;
     const movieId = ctx.match[3];
 
-    const outcome = await feedbackSvc.submitFeedback(telegramId, movieId, reaction);
+    await feedbackSvc.submitFeedback(telegramId, movieId, reaction);
     const emoji = reaction === 'like' ? '👍' : '👎';
 
     await ctx.answerCallbackQuery({ text: `Оценка ${emoji} сохранена!` });
-
-    if (ctx.callbackQuery.message) {
-      const movieTitle =
-        outcome.status !== 'not_found' ? outcome.entry.title : 'Фильм';
-      await ctx
-        .editMessageText(
-          `✅ <b>«${escapeHtml(movieTitle)}»</b> — оценено на ${emoji}`,
-          { parse_mode: 'HTML' }
-        )
-        .catch(() => undefined);
-    }
-
-    if (modeShort === 'r') {
-      await handleRandomRecommend(ctx);
-    } else if (modeShort === 's') {
-      await handleSmartRecommend(ctx);
-    } else {
-      await handleWatchlistRecommend(ctx);
-    }
+    await dispatchByMode(ctx, mode, true);
   });
 
-  bot.callbackQuery(/^rec:accept:([a-fA-F0-9]{12})$/, async (ctx) => {
+  // Accept movie («А давай!»): updates card in-place with status banner & accepted keyboard
+  bot.callbackQuery(/^rec:accept:(?:(w|r|s):)?([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
     }
 
-    const movieId = ctx.match[1];
+    const mode = parseModeShort(ctx.match[1]);
+    const movieId = ctx.match[2];
     const result = await recSvc.acceptRecommendation(telegramId, movieId);
 
     if (!result) {
@@ -522,25 +666,60 @@ export function registerRecommendHandlers(
       );
     }
 
-    await ctx.answerCallbackQuery({ text: 'Приятного просмотра! 🍿' });
+    await ctx.answerCallbackQuery({
+      text: '🍿 Приятного просмотра! Через 2 часа спрошу о впечатлениях.',
+    });
 
-    if (ctx.callbackQuery.message) {
-      await ctx
-        .editMessageReplyMarkup({
-          reply_markup: buildRecommendationKeyboard(movie, 'watchlist', 'accepted'),
-        })
-        .catch(() => undefined);
-    }
+    const statusBanner =
+      '🍿 <b>Выбрано на вечер!</b> Через 2 часа спрошу о впечатлениях.';
+    const acceptedKb = buildRecommendationKeyboard(movie, mode, 'accepted');
+    const msg = ctx.callbackQuery.message;
 
-    const yearStr = movie.year ? ` (${movie.year})` : '';
-    const kb = new SmartKeyboard().callback('⬅️ В меню', 'nav:menu').toMarkup();
-
-    await ctx.reply(
-      `🍿 <b>Отличный выбор!</b>\n\nВы остановились на фильме <b>«${escapeHtml(movie.title)}»${yearStr}</b>.\nПриятного просмотра! Через 2 часа я спрошу о впечатлениях.`,
-      {
-        parse_mode: 'HTML',
-        reply_markup: kb,
+    if (msg) {
+      if ('text' in msg) {
+        const html = formatMovieCardHtml(
+          movie,
+          Boolean(movie.trailerUrl),
+          null,
+          statusBanner
+        );
+        const previewOpts: LinkPreviewOptions = movie.trailerUrl
+          ? {
+              is_disabled: false,
+              url: movie.trailerUrl,
+              prefer_large_media: true,
+              show_above_text: true,
+            }
+          : { is_disabled: true };
+        await ctx
+          .editMessageText(html, {
+            parse_mode: 'HTML',
+            link_preview_options: previewOpts,
+            reply_markup: acceptedKb,
+          })
+          .catch(() =>
+            ctx
+              .editMessageReplyMarkup({ reply_markup: acceptedKb })
+              .catch(() => undefined)
+          );
+      } else if ('photo' in msg) {
+        const caption = formatMovieCardHtml(movie, false, null, statusBanner);
+        await ctx
+          .editMessageCaption({
+            caption,
+            parse_mode: 'HTML',
+            reply_markup: acceptedKb,
+          })
+          .catch(() =>
+            ctx
+              .editMessageReplyMarkup({ reply_markup: acceptedKb })
+              .catch(() => undefined)
+          );
+      } else {
+        await ctx
+          .editMessageReplyMarkup({ reply_markup: acceptedKb })
+          .catch(() => undefined);
       }
-    );
+    }
   });
 }

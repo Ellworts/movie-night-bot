@@ -22,7 +22,13 @@ import {
 export type RecommendationMode = 'watchlist' | 'random' | 'smart';
 
 export type RecommendationOutcome =
-  | { status: 'ok'; movie: MovieCardData; mode: RecommendationMode; reason?: string | null }
+  | {
+      status: 'ok';
+      movie: MovieCardData;
+      mode: RecommendationMode;
+      reason?: string | null;
+      inWatchlist?: boolean;
+    }
   | { status: 'empty_watchlist' }
   | { status: 'no_matching_movies' }
   | { status: 'session_exhausted'; totalMatching: number }
@@ -233,7 +239,7 @@ export class RecommendationService {
       }
 
       this.users.recordShownInSession(telegramId, card.id, card.genres);
-      return { status: 'ok', movie: card, mode: 'watchlist' };
+      return { status: 'ok', movie: card, mode: 'watchlist', inWatchlist: true };
     }
 
     if (isPersonalized && personalizedPool.length > 0) {
@@ -246,12 +252,12 @@ export class RecommendationService {
       );
       this.users.recordShownInSession(telegramId, chosen.id, chosen.genres);
       const reason = TasteService.explain(chosen.genreIds, profile);
-      return { status: 'ok', movie: chosen, mode: 'watchlist', reason };
+      return { status: 'ok', movie: chosen, mode: 'watchlist', reason, inWatchlist: true };
     }
 
     if (fallbackCard) {
       this.users.recordShownInSession(telegramId, fallbackCard.id, fallbackCard.genres);
-      return { status: 'ok', movie: fallbackCard, mode: 'watchlist' };
+      return { status: 'ok', movie: fallbackCard, mode: 'watchlist', inWatchlist: true };
     }
 
     return { status: 'no_matching_movies' };
@@ -326,7 +332,7 @@ export class RecommendationService {
 
     this.users.recordShownInSession(telegramId, card.id, card.genres);
     const reason = isPersonalized ? TasteService.explain(card.genreIds, profile) : null;
-    return { status: 'ok', movie: card, mode: 'random', reason };
+    return { status: 'ok', movie: card, mode: 'random', reason, inWatchlist: false };
   }
 
   /**
@@ -472,7 +478,8 @@ export class RecommendationService {
         reason = TasteService.explain(card.genreIds, profile);
       }
 
-      return { status: 'ok', movie: card, mode: 'smart', reason };
+      const inWatchlist = user.watchlist.some((w) => w.id === card.id);
+      return { status: 'ok', movie: card, mode: 'smart', reason, inWatchlist };
     }
 
     return { status: 'no_matching_movies' };
