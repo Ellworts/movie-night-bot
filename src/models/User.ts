@@ -29,8 +29,22 @@ export interface IWatchedEntry {
   year: number | null;
   letterboxdUri: string | null;
   tmdbId: number | null;
+  genreIds?: number[];
   reaction: ReactionType | null;
   watchedAt: Date;
+}
+
+export interface IGenreWeight {
+  id: number;
+  w: number;
+}
+
+export interface ITasteProfile {
+  genreWeights: IGenreWeight[];
+  seedTmdbIds: number[];
+  ratedCount: number;
+  computedAt: Date | null;
+  implicit: Map<string, number> | Record<string, number>;
 }
 
 export interface ISelectedEntry {
@@ -51,6 +65,7 @@ export interface IUser extends Document {
   watchlist: IWatchlistEntry[];
   watched: IWatchedEntry[];
   selected: ISelectedEntry[];
+  tasteProfile?: ITasteProfile;
 }
 
 /**
@@ -93,8 +108,28 @@ const WatchedEntrySchema = new Schema<IWatchedEntry>(
     year: { type: Number, default: null },
     letterboxdUri: { type: String, default: null },
     tmdbId: { type: Number, default: null },
+    genreIds: { type: [Number], default: undefined },
     reaction: { type: String, enum: ['like', 'dislike', null], default: null },
     watchedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const GenreWeightSchema = new Schema<IGenreWeight>(
+  {
+    id: { type: Number, required: true },
+    w: { type: Number, required: true },
+  },
+  { _id: false }
+);
+
+const TasteProfileSchema = new Schema<ITasteProfile>(
+  {
+    genreWeights: { type: [GenreWeightSchema], default: [] },
+    seedTmdbIds: { type: [Number], default: [] },
+    ratedCount: { type: Number, default: 0 },
+    computedAt: { type: Date, default: null },
+    implicit: { type: Map, of: Number, default: {} },
   },
   { _id: false }
 );
@@ -131,6 +166,7 @@ const UserSchema = new Schema<IUser>(
     watchlist: { type: [WatchlistEntrySchema], default: [] },
     watched: { type: [WatchedEntrySchema], default: [] },
     selected: { type: [SelectedEntrySchema], default: [] },
+    tasteProfile: { type: TasteProfileSchema, default: undefined },
   },
   { versionKey: false }
 );

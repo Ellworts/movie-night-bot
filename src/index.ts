@@ -23,10 +23,12 @@ async function bootstrap(): Promise<void> {
   await bot.api
     .setMyCommands([
       { command: 'start', description: 'Главное меню и начало работы' },
+      { command: 'foryou', description: 'Персональные рекомендации' },
       { command: 'recommend', description: 'Случайный фильм из вашего Watchlist' },
       { command: 'random', description: 'Случайный фильм вне Watchlist (по фильтрам)' },
       { command: 'settings', description: 'Настройки подбора фильмов' },
       { command: 'history', description: 'Ваша история и просмотр Watchlist' },
+      { command: 'taste', description: 'Ваш профиль вкуса' },
       { command: 'sync', description: 'Синхронизировать профиль Letterboxd' },
       { command: 'pending', description: 'Оценить выбранные ранее фильмы' },
       { command: 'import', description: 'Привязать профиль Letterboxd' },

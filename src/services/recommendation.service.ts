@@ -6,27 +6,41 @@ import {
 } from '../models/User';
 import { UserService, userService } from './user.service';
 import {
+  MIN_RATED_FOR_PERSONALIZATION,
+  TasteService,
+  tasteService,
+} from './taste.service';
+import {
   MovieCardData,
+  TmdbDiscoverCandidate,
   TmdbService,
   tmdbService,
+  TMDB_GENRE_NAME_TO_ID,
   TMDB_ID_TO_GENRE_NAME,
 } from './tmdb.service';
 
-export type RecommendationMode = 'watchlist' | 'random';
+export type RecommendationMode = 'watchlist' | 'random' | 'smart';
 
 export type RecommendationOutcome =
-  | { status: 'ok'; movie: MovieCardData; mode: RecommendationMode }
+  | { status: 'ok'; movie: MovieCardData; mode: RecommendationMode; reason?: string | null }
   | { status: 'empty_watchlist' }
   | { status: 'no_matching_movies' }
-  | { status: 'session_exhausted'; totalMatching: number };
+  | { status: 'session_exhausted'; totalMatching: number }
+  | { status: 'cold_start'; needMore: number };
 
 export class RecommendationService {
   private readonly users: UserService;
   private readonly tmdb: TmdbService;
+  private readonly taste: TasteService;
 
-  constructor(users: UserService = userService, tmdb: TmdbService = tmdbService) {
+  constructor(
+    users: UserService = userService,
+    tmdb: TmdbService = tmdbService,
+    taste: TasteService = tasteService
+  ) {
     this.users = users;
     this.tmdb = tmdb;
+    this.taste = taste;
   }
 
   /**
@@ -173,9 +187,13 @@ export class RecommendationService {
       };
     }
 
+    const profile = this.taste.getProfile(user);
+    const isPersonalized = profile.ratedCount >= MIN_RATED_FOR_PERSONALIZATION;
+
     // Try up to 6 candidates to find one matching TMDB settings (genres, runtime, rating)
     const remaining = [...sessionCandidates];
     let fallbackCard: MovieCardData | null = null;
+    const personalizedPool: MovieCardData[] = [];
 
     const maxAttempts = Math.min(remaining.length, 6);
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -185,6 +203,14 @@ export class RecommendationService {
       const card = await this.tmdb.resolveWatchlistMovie(entry);
       if (!RecommendationService.matchesSettings(card, user.settings)) {
         session.shownIds.add(card.id);
+        continue;
+      }
+
+      if (isPersonalized) {
+        personalizedPool.push(card);
+        if (personalizedPool.length >= 4) {
+          break;
+        }
         continue;
       }
 
@@ -210,6 +236,19 @@ export class RecommendationService {
       return { status: 'ok', movie: card, mode: 'watchlist' };
     }
 
+    if (isPersonalized && personalizedPool.length > 0) {
+      const chosen = TasteService.weightedPick(
+        personalizedPool.map((card) => ({
+          item: card,
+          score: TasteService.scoreCandidate(card.genreIds, card.tmdbRating, profile),
+        })),
+        randomFn
+      );
+      this.users.recordShownInSession(telegramId, chosen.id, chosen.genres);
+      const reason = TasteService.explain(chosen.genreIds, profile);
+      return { status: 'ok', movie: chosen, mode: 'watchlist', reason };
+    }
+
     if (fallbackCard) {
       this.users.recordShownInSession(telegramId, fallbackCard.id, fallbackCard.genres);
       return { status: 'ok', movie: fallbackCard, mode: 'watchlist' };
@@ -227,6 +266,8 @@ export class RecommendationService {
   ): Promise<RecommendationOutcome> {
     const user = await this.users.findOrCreateUser({ telegramId });
     const session = this.users.getSession(telegramId);
+    const profile = this.taste.getProfile(user);
+    const isPersonalized = profile.ratedCount >= MIN_RATED_FOR_PERSONALIZATION;
 
     const excludedIds = new Set<string>([
       ...user.watched.map((w) => w.id),
@@ -270,11 +311,171 @@ export class RecommendationService {
       user.settings.genreDiversity
     );
 
-    const chosen = diversePool[Math.floor(randomFn() * diversePool.length)];
+    const chosen = isPersonalized
+      ? TasteService.weightedPick(
+          diversePool.map((c) => ({
+            item: c,
+            score: TasteService.scoreCandidate(c.genreIds, null, profile),
+          })),
+          randomFn,
+          8,
+          0.6
+        )
+      : diversePool[Math.floor(randomFn() * diversePool.length)];
     const card = await this.tmdb.resolveDiscoverMovie(chosen);
 
     this.users.recordShownInSession(telegramId, card.id, card.genres);
-    return { status: 'ok', movie: card, mode: 'random' };
+    const reason = isPersonalized ? TasteService.explain(card.genreIds, profile) : null;
+    return { status: 'ok', movie: card, mode: 'random', reason };
+  }
+
+  /**
+   * Picks a personalized movie using TMDB seed recommendations and top genre weights.
+   */
+  public async getSmartRecommendation(
+    telegramId: number,
+    randomFn: () => number = Math.random
+  ): Promise<RecommendationOutcome> {
+    const user = await this.users.findOrCreateUser({ telegramId });
+    const session = this.users.getSession(telegramId);
+    const profile = this.taste.getProfile(user);
+
+    if (profile.ratedCount < MIN_RATED_FOR_PERSONALIZATION) {
+      const needMore = MIN_RATED_FOR_PERSONALIZATION - profile.ratedCount;
+      const fallback = await this.getDiscoverRecommendation(telegramId, randomFn);
+      if (fallback.status === 'ok') {
+        return {
+          ...fallback,
+          mode: 'smart',
+          reason: `Оцените ещё ${needMore} фильмов — и подборка станет персональной`,
+        };
+      }
+      return fallback;
+    }
+
+    // Pick up to 3 random seeds from seedTmdbIds
+    const seedsPool = [...profile.seedTmdbIds];
+    const pickedSeeds: number[] = [];
+    while (seedsPool.length > 0 && pickedSeeds.length < 3) {
+      const idx = Math.floor(randomFn() * seedsPool.length);
+      pickedSeeds.push(seedsPool.splice(idx, 1)[0]);
+    }
+
+    const topPositiveGenreIds = profile.genreWeights
+      .filter((g) => g.w > 0.1)
+      .slice(0, 3)
+      .map((g) => g.id);
+
+    const [seedResultsList, discoverList] = await Promise.all([
+      Promise.all(
+        pickedSeeds.map(async (seedId) => ({
+          seedId,
+          items: await this.tmdb.fetchRecommendations(seedId),
+        }))
+      ),
+      this.tmdb.discoverCandidates(user.settings, randomFn, topPositiveGenreIds),
+    ]);
+
+    type SmartCandidate = TmdbDiscoverCandidate & { fromSeedId?: number };
+    const candidateByTmdbId = new Map<number, SmartCandidate>();
+
+    for (const seedGroup of seedResultsList) {
+      for (const item of seedGroup.items) {
+        if (!candidateByTmdbId.has(item.tmdbId)) {
+          candidateByTmdbId.set(item.tmdbId, {
+            ...item,
+            fromSeedId: seedGroup.seedId,
+          });
+        }
+      }
+    }
+
+    for (const item of discoverList) {
+      if (!candidateByTmdbId.has(item.tmdbId)) {
+        candidateByTmdbId.set(item.tmdbId, item);
+      }
+    }
+
+    const watchedIdSet = new Set<string>(user.watched.map((w) => w.id));
+    const watchedTmdbIdSet = new Set<number>(
+      user.watched.map((w) => w.tmdbId).filter((id): id is number => id !== null)
+    );
+    const excludedGenreIdSet = new Set<number>(
+      user.settings.excludedGenres
+        .map((g) => TMDB_GENRE_NAME_TO_ID[g.toLowerCase()])
+        .filter((id): id is number => Boolean(id))
+    );
+
+    const filteredCandidates = Array.from(candidateByTmdbId.values()).filter((c) => {
+      if (watchedTmdbIdSet.has(c.tmdbId)) {
+        return false;
+      }
+      const id1 = buildMovieId(c.title, c.year);
+      if (watchedIdSet.has(id1) || session.shownIds.has(id1)) {
+        return false;
+      }
+      if (c.originalTitle) {
+        const id2 = buildMovieId(c.originalTitle, c.year);
+        if (watchedIdSet.has(id2) || session.shownIds.has(id2)) {
+          return false;
+        }
+      }
+      if (excludedGenreIdSet.size > 0 && c.genreIds.some((gid) => excludedGenreIdSet.has(gid))) {
+        return false;
+      }
+      if (
+        user.settings.releaseYearFrom !== null &&
+        (c.year === null || c.year < user.settings.releaseYearFrom)
+      ) {
+        return false;
+      }
+      if (
+        user.settings.releaseYearTo !== null &&
+        (c.year === null || c.year > user.settings.releaseYearTo)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    if (filteredCandidates.length === 0) {
+      return { status: 'no_matching_movies' };
+    }
+
+    let scoredPool = filteredCandidates.map((candidate) => ({
+      item: candidate,
+      score:
+        TasteService.scoreCandidate(candidate.genreIds, null, profile) +
+        (candidate.fromSeedId ? 0.15 : 0),
+    }));
+
+    const maxResolveAttempts = Math.min(3, scoredPool.length);
+    for (let attempt = 0; attempt < maxResolveAttempts; attempt++) {
+      const chosen = TasteService.weightedPick(scoredPool, randomFn, 8, 0.35);
+      scoredPool = scoredPool.filter((entry) => entry.item.tmdbId !== chosen.tmdbId);
+
+      const card = await this.tmdb.resolveDiscoverMovie(chosen);
+      if (!RecommendationService.matchesSettings(card, user.settings)) {
+        continue;
+      }
+
+      this.users.recordShownInSession(telegramId, card.id, card.genres);
+
+      let reason: string | null = null;
+      if (chosen.fromSeedId) {
+        const seedEntry = user.watched.find((w) => w.tmdbId === chosen.fromSeedId);
+        if (seedEntry) {
+          reason = `Похоже на «${seedEntry.title}», который вам понравился`;
+        }
+      }
+      if (!reason) {
+        reason = TasteService.explain(card.genreIds, profile);
+      }
+
+      return { status: 'ok', movie: card, mode: 'smart', reason };
+    }
+
+    return { status: 'no_matching_movies' };
   }
 
   private resolveKnownMovie(
@@ -297,6 +498,7 @@ export class RecommendationService {
         tmdbId: wl.tmdbId,
         overview: null,
         genres: [],
+        genreIds: [],
         runtime: null,
         tmdbRating: null,
         posterUrl: null,

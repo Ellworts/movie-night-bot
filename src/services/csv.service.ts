@@ -1,6 +1,7 @@
 import { parse } from 'csv-parse/sync';
 import { buildMovieId, ReactionType } from '../models/User';
 import { UserService, userService } from './user.service';
+import { tasteService } from './taste.service';
 
 export const MAX_CSV_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
 
@@ -212,6 +213,7 @@ export class CsvImportService {
 
     if (importedNew > 0) {
       await user.save();
+      tasteService.refreshInBackground(telegramId);
     }
 
     return {
@@ -294,6 +296,7 @@ export class CsvImportService {
     user.watchlist = user.watchlist.filter((w) => !importedIds.has(w.id));
 
     await user.save();
+    tasteService.refreshInBackground(telegramId);
 
     return {
       totalRows: rows.length,

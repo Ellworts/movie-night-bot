@@ -13,6 +13,7 @@ export interface MovieCardData {
   tmdbId: number | null;
   overview: string | null;
   genres: string[];
+  genreIds: number[];
   runtime: number | null;
   tmdbRating: number | null;
   posterUrl: string | null;
@@ -27,6 +28,7 @@ export interface TmdbMovieMetadata {
   year?: number | null;
   overview: string | null;
   genres: string[];
+  genreIds: number[];
   runtime: number | null;
   tmdbRating: number | null;
   posterUrl: string | null;
@@ -194,6 +196,9 @@ export class TmdbService {
     const details = (await detailsRes.json()) as TmdbMovieDetailsResponse;
 
     const genres = (details.genres || []).map((g) => g.name).filter(Boolean);
+    const genreIds = (details.genres || [])
+      .map((g) => g.id)
+      .filter((id): id is number => typeof id === 'number');
     const posterUrl = details.poster_path
       ? `${TMDB_IMAGE_BASE_URL}${details.poster_path}`
       : null;
@@ -210,6 +215,7 @@ export class TmdbService {
       ...(releaseYear ? { year: releaseYear } : {}),
       overview: details.overview?.trim() || null,
       genres,
+      genreIds,
       runtime: typeof details.runtime === 'number' && details.runtime > 0 ? details.runtime : null,
       tmdbRating:
         typeof details.vote_average === 'number' && details.vote_average > 0
@@ -295,6 +301,7 @@ export class TmdbService {
           tmdbId: null,
           overview: null,
           genres: [],
+          genreIds: [],
           runtime: null,
           tmdbRating: null,
           posterUrl: null,
@@ -315,6 +322,7 @@ export class TmdbService {
         tmdbId: metadata.tmdbId,
         overview: metadata.overview,
         genres: metadata.genres,
+        genreIds: metadata.genreIds,
         runtime: metadata.runtime,
         tmdbRating: metadata.tmdbRating,
         posterUrl: metadata.posterUrl,
@@ -333,6 +341,7 @@ export class TmdbService {
         tmdbId: entry.tmdbId,
         overview: null,
         genres: [],
+        genreIds: [],
         runtime: null,
         tmdbRating: null,
         posterUrl: null,
@@ -361,6 +370,7 @@ export class TmdbService {
       tmdbId: details.tmdbId,
       overview: details.overview,
       genres: details.genres,
+      genreIds: details.genreIds,
       runtime: details.runtime,
       tmdbRating: details.tmdbRating,
       posterUrl: details.posterUrl,
@@ -372,11 +382,43 @@ export class TmdbService {
   }
 
   /**
+   * Fetches TMDB movie recommendations for a given seed TMDB movie ID.
+   */
+  public async fetchRecommendations(tmdbId: number): Promise<TmdbDiscoverCandidate[]> {
+    try {
+      const url = this.buildUrl(`/movie/${tmdbId}/recommendations`, {
+        language: this.language,
+        page: '1',
+      });
+      const res = await this.fetchFn(url, { headers: this.buildHeaders() });
+      if (!res.ok) {
+        logger.warn({ tmdbId, status: res.status }, 'TMDB recommendations request failed');
+        return [];
+      }
+      const data = (await res.json()) as TmdbSearchResponse;
+      return (data.results || []).map((item) => {
+        const year = item.release_date ? Number(item.release_date.slice(0, 4)) || null : null;
+        return {
+          tmdbId: item.id,
+          title: item.title,
+          originalTitle: item.original_title || null,
+          year,
+          genreIds: item.genre_ids || [],
+        };
+      });
+    } catch (err) {
+      logger.warn({ err, tmdbId }, 'Error fetching TMDB recommendations');
+      return [];
+    }
+  }
+
+  /**
    * Queries TMDB /discover/movie with user's filter settings and returns a page of candidates.
    */
   public async discoverCandidates(
     settings: UserSettings,
-    randomFn: () => number = Math.random
+    randomFn: () => number = Math.random,
+    withGenreIds?: number[]
   ): Promise<TmdbDiscoverCandidate[]> {
     const params: Record<string, string> = {
       language: this.language,
@@ -386,12 +428,23 @@ export class TmdbService {
       'vote_count.gte': '80',
     };
 
+    const excludedIdSet = new Set<number>();
     if (settings.excludedGenres.length > 0) {
       const excludedIds = settings.excludedGenres
         .map((g) => TMDB_GENRE_NAME_TO_ID[g.toLowerCase()])
         .filter((id): id is number => Boolean(id));
       if (excludedIds.length > 0) {
         params.without_genres = excludedIds.join(',');
+        for (const id of excludedIds) {
+          excludedIdSet.add(id);
+        }
+      }
+    }
+
+    if (withGenreIds && withGenreIds.length > 0) {
+      const allowedWith = withGenreIds.filter((id) => !excludedIdSet.has(id));
+      if (allowedWith.length > 0) {
+        params.with_genres = allowedWith.join('|');
       }
     }
 

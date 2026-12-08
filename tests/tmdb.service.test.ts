@@ -60,6 +60,7 @@ describe('TmdbService', () => {
         tmdbId: 550,
         overview: 'An insomniac office worker and a devil-may-care soapmaker...',
         genres: ['Драма'],
+        genreIds: [18],
         runtime: 139,
         tmdbRating: 8.4,
         posterUrl: 'https://image.tmdb.org/t/p/w500/pB8BM7pdSp6B6Ih7QZ4DrQ3PmJK.jpg',

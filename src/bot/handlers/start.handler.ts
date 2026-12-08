@@ -7,6 +7,8 @@ export const TMDB_ATTRIBUTION_TEXT =
 
 export function buildMainMenuKeyboard(): InlineKeyboardMarkup {
   return new SmartKeyboard()
+    .callback('🎯 Для вас', 'rec:smart')
+    .row('center')
     .callback('📋 Из Watchlist', 'rec:next')
     .callback('🎲 Случайный', 'rec:random')
     .row('center')
@@ -51,10 +53,12 @@ export function registerStartHandlers(bot: Bot<Context>): void {
     const text = [
       '📖 <b>Команды:</b>',
       '',
+      '/foryou — Персональные рекомендации',
       '/recommend — Фильм из вашего Watchlist (Letterboxd + Бот)',
       '/random — Случайный фильм (TMDB)',
       '/settings — Настройки фильтров',
       '/history — История, Watchlist и оценки',
+      '/taste — Ваш профиль вкуса',
       '/sync — Повторно синхронизировать профиль Letterboxd',
       '/import — Привязать или сменить профиль Letterboxd',
       '/about — О боте',

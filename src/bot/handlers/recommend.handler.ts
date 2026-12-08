@@ -1,7 +1,8 @@
 import { Bot, Context } from 'grammy';
 import { InlineKeyboardMarkup } from 'grammy/types';
 import { ReactionType } from '../../models/User';
-import { MovieCardData } from '../../services/tmdb.service';
+import { MovieCardData, tmdbService } from '../../services/tmdb.service';
+import { tasteService } from '../../services/taste.service';
 import {
   RecommendationMode,
   RecommendationService,
@@ -26,8 +27,9 @@ export function buildRecommendationKeyboard(
   inWatchlist: boolean = mode === 'watchlist'
 ): InlineKeyboardMarkup {
   const movieId = movie.id;
-  const nextCallback = mode === 'random' ? 'rec:random' : 'rec:next';
-  const modeShort = mode === 'random' ? 'r' : 'w';
+  const nextCallback =
+    mode === 'random' ? 'rec:random' : mode === 'smart' ? 'rec:smart' : 'rec:next';
+  const modeShort = mode === 'random' ? 'r' : mode === 'smart' ? 's' : 'w';
 
   const kb = new SmartKeyboard();
 
@@ -50,7 +52,7 @@ export function buildRecommendationKeyboard(
   // Row 1 (2 columns): А давай! | Что-то другое
   kb.callback('А давай!', `rec:accept:${movieId}`, { style: 'success' }).callback(
     'Что-то другое',
-    nextCallback,
+    `rec:skip:${modeShort}:${movieId}`,
     { style: 'primary' }
   );
 
@@ -82,7 +84,7 @@ export function buildWatchedRateKeyboard(
   movieId: string,
   mode: RecommendationMode
 ): InlineKeyboardMarkup {
-  const modeShort = mode === 'random' ? 'r' : 'w';
+  const modeShort = mode === 'random' ? 'r' : mode === 'smart' ? 's' : 'w';
   return new SmartKeyboard()
     .callback('👍', `rec:rate:${modeShort}:like:${movieId}`, { style: 'success' })
     .callback('👎', `rec:rate:${modeShort}:dislike:${movieId}`, { style: 'danger' })
@@ -94,7 +96,8 @@ export function buildWatchedRateKeyboard(
 export async function sendMovieRecommendationCard(
   ctx: Context,
   movie: MovieCardData,
-  mode: RecommendationMode = 'watchlist'
+  mode: RecommendationMode = 'watchlist',
+  reason?: string | null
 ): Promise<void> {
   const keyboard = buildRecommendationKeyboard(
     movie,
@@ -105,7 +108,7 @@ export async function sendMovieRecommendationCard(
 
   // 1. If a suitable YouTube trailer exists, send text with YouTube link preview enabled
   if (movie.trailerUrl) {
-    const html = formatMovieCardHtml(movie, true);
+    const html = formatMovieCardHtml(movie, true, reason);
     await ctx.reply(html, {
       parse_mode: 'HTML',
       link_preview_options: {
@@ -120,7 +123,7 @@ export async function sendMovieRecommendationCard(
 
   // 2. If no trailer is available, use movie poster if present
   if (movie.posterUrl) {
-    const caption = formatMovieCardHtml(movie, false);
+    const caption = formatMovieCardHtml(movie, false, reason);
     try {
       await ctx.replyWithPhoto(movie.posterUrl, {
         caption,
@@ -137,7 +140,7 @@ export async function sendMovieRecommendationCard(
   }
 
   // 3. Fallback when neither trailer nor poster is available
-  const fallbackHtml = formatMovieCardHtml(movie, false);
+  const fallbackHtml = formatMovieCardHtml(movie, false, reason);
   await ctx.reply(fallbackHtml, {
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
@@ -202,7 +205,11 @@ export function registerRecommendHandlers(
       return;
     }
 
-    await sendMovieRecommendationCard(ctx, outcome.movie, 'watchlist');
+    if (outcome.status !== 'ok') {
+      return;
+    }
+
+    await sendMovieRecommendationCard(ctx, outcome.movie, 'watchlist', outcome.reason);
   }
 
   async function handleRandomRecommend(ctx: Context): Promise<void> {
@@ -228,11 +235,43 @@ export function registerRecommendHandlers(
         return;
       }
 
-      await sendMovieRecommendationCard(ctx, outcome.movie, 'random');
+      await sendMovieRecommendationCard(ctx, outcome.movie, 'random', outcome.reason);
     } catch (err) {
       logger.error({ err, telegramId }, 'Failed to get random discover recommendation');
       await ctx.reply(
         '⚠️ Не удалось получить случайную рекомендацию из TMDB. Попробуйте ещё раз.'
+      );
+    }
+  }
+
+  async function handleSmartRecommend(ctx: Context): Promise<void> {
+    const telegramId = ctx.from?.id;
+    if (!telegramId) {
+      return;
+    }
+
+    try {
+      const outcome = await recSvc.getSmartRecommendation(telegramId);
+
+      if (outcome.status !== 'ok') {
+        const kb = new SmartKeyboard()
+          .callback('🎲 Случайный', 'rec:random')
+          .callback('⚙️ Настройки', 'set:main')
+          .row('center')
+          .callback('⬅️ В меню', 'nav:menu')
+          .toMarkup();
+        await ctx.reply(
+          '🔍 Не нашлось персональных рекомендаций под текущие фильтры.',
+          { parse_mode: 'HTML', reply_markup: kb }
+        );
+        return;
+      }
+
+      await sendMovieRecommendationCard(ctx, outcome.movie, 'smart', outcome.reason);
+    } catch (err) {
+      logger.error({ err, telegramId }, 'Failed to get smart recommendation');
+      await ctx.reply(
+        '⚠️ Не удалось подобрать персональную рекомендацию. Попробуйте ещё раз.'
       );
     }
   }
@@ -245,6 +284,10 @@ export function registerRecommendHandlers(
     await handleRandomRecommend(ctx);
   });
 
+  bot.command('foryou', async (ctx) => {
+    await handleSmartRecommend(ctx);
+  });
+
   bot.callbackQuery('rec:next', async (ctx) => {
     await ctx.answerCallbackQuery();
     await handleWatchlistRecommend(ctx);
@@ -253,6 +296,36 @@ export function registerRecommendHandlers(
   bot.callbackQuery('rec:random', async (ctx) => {
     await ctx.answerCallbackQuery();
     await handleRandomRecommend(ctx);
+  });
+
+  bot.callbackQuery('rec:smart', async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await handleSmartRecommend(ctx);
+  });
+
+  bot.callbackQuery(/^rec:skip:(w|r|s):([a-fA-F0-9]{12})$/, async (ctx) => {
+    const telegramId = ctx.from?.id;
+    if (!telegramId) {
+      return;
+    }
+
+    const modeShort = ctx.match[1];
+    const movieId = ctx.match[2];
+
+    await ctx.answerCallbackQuery();
+
+    const cached = tmdbService.getCachedMovie(movieId);
+    if (cached && cached.genreIds && cached.genreIds.length > 0) {
+      void tasteService.recordImplicit(telegramId, cached.genreIds, -0.1);
+    }
+
+    if (modeShort === 'r') {
+      await handleRandomRecommend(ctx);
+    } else if (modeShort === 's') {
+      await handleSmartRecommend(ctx);
+    } else {
+      await handleWatchlistRecommend(ctx);
+    }
   });
 
   bot.callbackQuery('rec:reset_session', async (ctx) => {
@@ -266,13 +339,14 @@ export function registerRecommendHandlers(
   });
 
   // Button «➕ Добавить в Watchlist»
-  bot.callbackQuery(/^rec:add_wl:(w|r):([a-fA-F0-9]{12})$/, async (ctx) => {
+  bot.callbackQuery(/^rec:add_wl:(w|r|s):([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
     }
 
-    const mode: RecommendationMode = ctx.match[1] === 'r' ? 'random' : 'watchlist';
+    const mode: RecommendationMode =
+      ctx.match[1] === 'r' ? 'random' : ctx.match[1] === 's' ? 'smart' : 'watchlist';
     const movieId = ctx.match[2];
     const res = await recSvc.addToWatchlist(telegramId, movieId);
     if (!res) {
@@ -299,13 +373,14 @@ export function registerRecommendHandlers(
   });
 
   // Button «➖ Убрать из Watchlist»
-  bot.callbackQuery(/^rec:rem_wl:(w|r):([a-fA-F0-9]{12})$/, async (ctx) => {
+  bot.callbackQuery(/^rec:rem_wl:(w|r|s):([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
     }
 
-    const mode: RecommendationMode = ctx.match[1] === 'r' ? 'random' : 'watchlist';
+    const mode: RecommendationMode =
+      ctx.match[1] === 'r' ? 'random' : ctx.match[1] === 's' ? 'smart' : 'watchlist';
     const movieId = ctx.match[2];
     const res = await recSvc.removeFromWatchlist(telegramId, movieId);
     if (!res) {
@@ -330,14 +405,15 @@ export function registerRecommendHandlers(
   });
 
   // Button «Уже смотрел(а)» -> marks watched and asks 👍 / 👎
-  bot.callbackQuery(/^rec:watched:(w|r):([a-fA-F0-9]{12})$/, async (ctx) => {
+  bot.callbackQuery(/^rec:watched:(w|r|s):([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
     }
 
     const modeShort = ctx.match[1];
-    const mode: RecommendationMode = modeShort === 'r' ? 'random' : 'watchlist';
+    const mode: RecommendationMode =
+      modeShort === 'r' ? 'random' : modeShort === 's' ? 'smart' : 'watchlist';
     const movieId = ctx.match[2];
 
     const res = await recSvc.markAlreadyWatched(telegramId, movieId);
@@ -372,7 +448,7 @@ export function registerRecommendHandlers(
   });
 
   // Rating 👍 / 👎 right after «Уже смотрел(а)» -> saves rating and sends next movie
-  bot.callbackQuery(/^rec:rate:(w|r):(like|dislike):([a-fA-F0-9]{12})$/, async (ctx) => {
+  bot.callbackQuery(/^rec:rate:(w|r|s):(like|dislike):([a-fA-F0-9]{12})$/, async (ctx) => {
     const telegramId = ctx.from?.id;
     if (!telegramId) {
       return;
@@ -400,6 +476,8 @@ export function registerRecommendHandlers(
 
     if (modeShort === 'r') {
       await handleRandomRecommend(ctx);
+    } else if (modeShort === 's') {
+      await handleSmartRecommend(ctx);
     } else {
       await handleWatchlistRecommend(ctx);
     }
@@ -423,6 +501,14 @@ export function registerRecommendHandlers(
     }
 
     const { selection, movie } = result;
+    const cached = tmdbService.getCachedMovie(movieId);
+    const acceptGenreIds =
+      movie.genreIds && movie.genreIds.length > 0
+        ? movie.genreIds
+        : cached?.genreIds || [];
+    if (acceptGenreIds.length > 0) {
+      void tasteService.recordImplicit(telegramId, acceptGenreIds, 0.3);
+    }
 
     try {
       await queueMgr.scheduleFeedbackPrompt({

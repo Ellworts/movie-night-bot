@@ -5,6 +5,7 @@ import {
   ReactionType,
   UserModel,
 } from '../models/User';
+import { tasteService } from './taste.service';
 import { logger } from '../utils/logger';
 
 export class LetterboxdError extends Error {
@@ -542,6 +543,7 @@ export class LetterboxdService {
     user.selected = user.selected.filter((s) => !watchedById.has(s.id));
 
     await user.save();
+    tasteService.refreshInBackground(telegramId);
 
     return {
       username,

@@ -1,5 +1,6 @@
-import { UserSettings } from '../models/User';
-import { MovieCardData } from '../services/tmdb.service';
+import { ITasteProfile, UserSettings } from '../models/User';
+import { MovieCardData, TMDB_ID_TO_GENRE_NAME } from '../services/tmdb.service';
+import { MIN_RATED_FOR_PERSONALIZATION } from '../services/taste.service';
 import {
   HistoryCategory,
   HistoryPageResult,
@@ -36,7 +37,8 @@ export function buildLetterboxdUrl(item: {
 
 export function formatMovieCardHtml(
   movie: MovieCardData,
-  includeTrailerLink: boolean = true
+  includeTrailerLink: boolean = true,
+  reason?: string | null
 ): string {
   const titleLine = movie.year
     ? `🎬 <b>${escapeHtml(movie.title)}</b> (${movie.year})`
@@ -57,6 +59,10 @@ export function formatMovieCardHtml(
 
   if (metaParts.length > 0) {
     lines.push(metaParts.join(' • '));
+  }
+
+  if (reason) {
+    lines.push(`🎯 <i>${escapeHtml(reason)}</i>`);
   }
 
   if (movie.overview) {
@@ -226,4 +232,38 @@ export function formatRateableMovieHtml(view: RateableMovieView): string {
     `🎬 <a href="${escapeHtml(letterboxdUrl)}"><b>${escapeHtml(entry.title)}</b></a>${yearStr}`,
     `\nОцените просмотренный фильм:`,
   ].join('\n');
+}
+
+export function formatTasteHtml(profile: ITasteProfile): string {
+  const lines: string[] = [
+    '🧠 <b>Ваш вкус</b>\n',
+    `📊 Оценено фильмов: <b>${profile.ratedCount}</b>`,
+  ];
+
+  const likedGenres = profile.genreWeights
+    .filter((g) => g.w > 0 && TMDB_ID_TO_GENRE_NAME[g.id])
+    .slice(0, 3)
+    .map((g) => `▲ ${escapeHtml(TMDB_ID_TO_GENRE_NAME[g.id])}`);
+
+  const dislikedGenres = [...profile.genreWeights]
+    .filter((g) => g.w < 0 && TMDB_ID_TO_GENRE_NAME[g.id])
+    .sort((a, b) => a.w - b.w)
+    .slice(0, 3)
+    .map((g) => `▼ ${escapeHtml(TMDB_ID_TO_GENRE_NAME[g.id])}`);
+
+  if (likedGenres.length > 0) {
+    lines.push(`\n👍 <b>Любите:</b> ${likedGenres.join(', ')}`);
+  }
+  if (dislikedGenres.length > 0) {
+    lines.push(`👎 <b>Не очень:</b> ${dislikedGenres.join(', ')}`);
+  }
+
+  if (profile.ratedCount < MIN_RATED_FOR_PERSONALIZATION) {
+    const needMore = MIN_RATED_FOR_PERSONALIZATION - profile.ratedCount;
+    lines.push(
+      `\n💡 <i>Оцените ещё ${needMore} фильмов (⭐ Оценить фильмы в /history), чтобы рекомендации стали персональными.</i>`
+    );
+  }
+
+  return lines.join('\n');
 }

@@ -4,6 +4,7 @@ import {
   ReactionType,
   UserModel,
 } from '../models/User';
+import { tasteService } from './taste.service';
 
 export type SubmitFeedbackOutcome =
   | { status: 'recorded'; entry: IWatchedEntry }
@@ -105,6 +106,7 @@ export class FeedbackService {
     if (existingWatched) {
       existingWatched.reaction = reaction;
       await user.save();
+      tasteService.refreshInBackground(telegramId);
       return {
         status: 'recorded',
         entry: existingWatched,
@@ -122,6 +124,7 @@ export class FeedbackService {
     };
     user.watched.push(newWatched);
     await user.save();
+    tasteService.refreshInBackground(telegramId);
 
     return {
       status: 'recorded',
@@ -169,6 +172,7 @@ export class FeedbackService {
     }
 
     await user.save();
+    tasteService.refreshInBackground(telegramId);
     return watchedEntry!;
   }
 

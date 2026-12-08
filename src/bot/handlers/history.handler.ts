@@ -7,6 +7,8 @@ import {
   historyService,
 } from '../../services/history.service';
 import { FeedbackService, feedbackService } from '../../services/feedback.service';
+import { tasteService } from '../../services/taste.service';
+import { userService } from '../../services/user.service';
 import { SmartKeyboard } from '../uiKit';
 import {
   buildLetterboxdUrl,
@@ -15,6 +17,7 @@ import {
   formatHistorySummaryHtml,
   formatWatchlistPageHtml,
   formatRateableMovieHtml,
+  formatTasteHtml,
 } from '../formatters';
 
 interface PendingRateEditState {
@@ -34,6 +37,8 @@ export function buildHistoryKeyboard(): InlineKeyboardMarkup {
     .row('center')
     .callback('👍 Понравились', 'hist:tab:liked:1')
     .callback('👎 Не понравились', 'hist:tab:disliked:1')
+    .row('center')
+    .callback('🧠 Мой вкус', 'hist:taste')
     .row('center')
     .callback('⬅️ В меню', 'nav:menu')
     .toMarkup();
@@ -232,6 +237,62 @@ export function registerHistoryHandlers(
       await ctx.reply(html, {
         parse_mode: 'HTML',
         reply_markup: buildHistoryKeyboard(),
+      });
+    }
+  });
+
+  bot.command('taste', async (ctx) => {
+    const telegramId = ctx.from?.id;
+    if (!telegramId) {
+      return;
+    }
+
+    pendingRateEdits.delete(telegramId);
+    const user = await userService.findOrCreateUser({ telegramId });
+    const profile = tasteService.getProfile(user);
+    const html = formatTasteHtml(profile);
+    const kb = new SmartKeyboard()
+      .callback('⬅️ История', 'hist:summary')
+      .callback('⬅️ В меню', 'nav:menu')
+      .toMarkup();
+
+    await ctx.reply(html, {
+      parse_mode: 'HTML',
+      reply_markup: kb,
+    });
+  });
+
+  bot.callbackQuery('hist:taste', async (ctx) => {
+    const telegramId = ctx.from?.id;
+    if (!telegramId) {
+      return;
+    }
+
+    pendingRateEdits.delete(telegramId);
+    await ctx.answerCallbackQuery();
+    const user = await userService.findOrCreateUser({ telegramId });
+    const profile = tasteService.getProfile(user);
+    const html = formatTasteHtml(profile);
+    const kb = new SmartKeyboard()
+      .callback('⬅️ История', 'hist:summary')
+      .toMarkup();
+
+    if (ctx.callbackQuery.message) {
+      await ctx
+        .editMessageText(html, {
+          parse_mode: 'HTML',
+          reply_markup: kb,
+        })
+        .catch(() =>
+          ctx.reply(html, {
+            parse_mode: 'HTML',
+            reply_markup: kb,
+          })
+        );
+    } else {
+      await ctx.reply(html, {
+        parse_mode: 'HTML',
+        reply_markup: kb,
       });
     }
   });
