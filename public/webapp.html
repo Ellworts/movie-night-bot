@@ -1,0 +1,1487 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Movie Night — Выбор фильма</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #14171c;
+      --surface: #1d2229;
+      --surface-elevated: #252b34;
+      --fg: #f2f4f7;
+      --hint: #8d96a5;
+      --accent: #2f80ed;
+      --accent-fg: #ffffff;
+      --danger: #d9534f;
+      --success: #2e9e5b;
+      --border: rgba(128, 128, 128, 0.16);
+      --radius-lg: 18px;
+      --radius-md: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 480px;
+      margin: 0 auto;
+      padding-top: calc(10px + env(safe-area-inset-top));
+      padding-bottom: calc(12px + env(safe-area-inset-bottom));
+      padding-left: calc(14px + env(safe-area-inset-left));
+      padding-right: calc(14px + env(safe-area-inset-right));
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      margin-bottom: 10px;
+    }
+
+    .mode-tabs {
+      display: flex;
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .mode-tab {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--hint);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 6px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mode-tab.active {
+      background: var(--surface-elevated);
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+
+    .shortlist-pill {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 11px;
+      border-radius: 12px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Deck container */
+    .stage {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .deck-view {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .deck-area {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      margin-bottom: 10px;
+    }
+
+    .card {
+      position: absolute;
+      inset: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      touch-action: none;
+      will-change: transform;
+      transform-origin: center center;
+    }
+
+    .card.is-back {
+      z-index: 1;
+      pointer-events: none;
+      transform: scale(0.96) translateY(8px);
+    }
+
+    .card.is-top {
+      z-index: 2;
+      cursor: grab;
+    }
+
+    .card.is-top:active {
+      cursor: grabbing;
+    }
+
+    /* Card artwork */
+    .card-media {
+      position: relative;
+      flex: 1;
+      min-height: 170px;
+      background-color: var(--surface-elevated);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+    }
+
+    .card-placeholder {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      color: #e9edf2;
+    }
+
+    .card-placeholder-title {
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+    }
+
+    .card-placeholder-year {
+      margin-top: 6px;
+      font-size: 13px;
+      opacity: 0.7;
+    }
+
+    .card-badges {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+    }
+
+    .badge {
+      background: rgba(20, 23, 28, 0.82);
+      color: #f2f4f7;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    /* Matte swipe stamps */
+    .stamp {
+      position: absolute;
+      top: 22px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      opacity: 0;
+      pointer-events: none;
+      border: 2px solid currentColor;
+      background: rgba(20, 23, 28, 0.84);
+      z-index: 4;
+    }
+
+    .stamp-go {
+      left: 16px;
+      color: var(--success);
+      transform: rotate(-8deg);
+    }
+
+    .stamp-skip {
+      right: 16px;
+      color: var(--danger);
+      transform: rotate(8deg);
+    }
+
+    /* Card text body */
+    .card-body {
+      padding: 12px 14px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .card-title-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      margin: 0;
+      color: var(--fg);
+    }
+
+    .card-orig {
+      font-size: 12px;
+      color: var(--hint);
+      margin-top: -2px;
+    }
+
+    .card-meta {
+      font-size: 12.5px;
+      color: var(--hint);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-reason {
+      font-size: 12px;
+      color: var(--fg);
+      opacity: 0.9;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px 8px;
+      align-self: flex-start;
+    }
+
+    .card-overview {
+      font-size: 13px;
+      color: var(--hint);
+      line-height: 1.38;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .card-overview.expanded {
+      display: block;
+      max-height: 140px;
+      overflow-y: auto;
+      -webkit-line-clamp: unset;
+      color: var(--fg);
+    }
+
+    .card-footer-links {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 2px;
+    }
+
+    .trailer-btn {
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 2px 0;
+      cursor: pointer;
+    }
+
+    /* Action Bar */
+    .actions {
+      display: grid;
+      grid-template-columns: 46px 1fr 1fr 1.1fr;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .action-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: var(--radius-md);
+      height: 44px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+
+    .action-btn:active {
+      opacity: 0.78;
+    }
+
+    .action-btn.is-skip {
+      color: var(--danger);
+      font-size: 16px;
+    }
+
+    .action-btn.is-go {
+      background: var(--success);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .action-btn.is-watched-active {
+      opacity: 0.72;
+    }
+
+    /* Toast rate bar after "Уже видел" */
+    .rate-toast {
+      position: fixed;
+      left: 14px;
+      right: 14px;
+      bottom: calc(68px + env(safe-area-inset-bottom));
+      max-width: 452px;
+      margin: 0 auto;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+      z-index: 20;
+    }
+
+    .rate-toast.hidden {
+      display: none;
+    }
+
+    .rate-toast-text {
+      font-size: 12.5px;
+      color: var(--fg);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .rate-toast-btns {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .rate-mini-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    /* Empty / Loading State */
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 12px;
+    }
+
+    .empty-title {
+      font-size: 17px;
+      font-weight: 700;
+    }
+
+    .empty-sub {
+      font-size: 13.5px;
+      color: var(--hint);
+      max-width: 260px;
+    }
+
+    .btn-primary {
+      border: none;
+      background: var(--accent);
+      color: var(--accent-fg);
+      padding: 11px 16px;
+      border-radius: var(--radius-md);
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-secondary {
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--fg);
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Summary View */
+    .summary-view {
+      display: none;
+      flex-direction: column;
+      height: 100%;
+      overflow-y: auto;
+      gap: 12px;
+      padding-bottom: 12px;
+    }
+
+    .summary-view.active {
+      display: flex;
+    }
+
+    .deck-view.hidden {
+      display: none;
+    }
+
+    .section-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 14px;
+      font-weight: 700;
+    }
+
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .list-row:first-child {
+      border-top: none;
+      padding-top: 0;
+    }
+
+    .list-row-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .list-row-title {
+      font-size: 14px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .list-row-sub {
+      font-size: 12px;
+      color: var(--hint);
+    }
+
+    .mini-pick-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--fg);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .winner-card {
+      background: var(--surface);
+      border: 1px solid var(--success);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .winner-tag {
+      color: var(--success);
+      font-size: 12.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .summary-tabs {
+      display: flex;
+      gap: 6px;
+    }
+
+    .summary-tab {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--surface-elevated);
+      color: var(--hint);
+      padding: 7px;
+      border-radius: 9px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .summary-tab.active {
+      color: var(--fg);
+      border-color: var(--fg);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="mode-tabs" id="modeTabs">
+        <button class="mode-tab active" data-mode="smart">Для вас</button>
+        <button class="mode-tab" data-mode="watchlist">Watchlist</button>
+        <button class="mode-tab" data-mode="random">Случайные</button>
+      </div>
+      <button class="shortlist-pill" id="openSummaryBtn" title="Отобранные фильмы">
+        🍿 <span id="shortlistBadge">0</span>
+      </button>
+    </header>
+
+    <main class="stage">
+      <section class="deck-view" id="deckView">
+        <div class="deck-area" id="deckArea"></div>
+
+        <div class="actions" id="actionBar">
+          <button class="action-btn is-skip" id="btnSkip" title="Следующий">✕</button>
+          <button class="action-btn" id="btnSeen">Уже видел</button>
+          <button class="action-btn" id="btnWatch">В вотчлист</button>
+          <button class="action-btn is-go" id="btnGo">А давай!</button>
+        </div>
+      </section>
+
+      <section class="summary-view" id="summaryView"></section>
+    </main>
+  </div>
+
+  <div class="rate-toast hidden" id="rateToast">
+    <div class="rate-toast-text" id="rateToastText">Оценить фильм?</div>
+    <div class="rate-toast-btns">
+      <button class="rate-mini-btn" id="rateLikeBtn">👍</button>
+      <button class="rate-mini-btn" id="rateDislikeBtn">👎</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+      const initData = tg ? tg.initData : '';
+
+      const state = {
+        mode: 'smart',
+        deck: [],
+        seenClientIds: new Set(),
+        loadingDeck: false,
+        shortlistCount: 0,
+        view: 'deck', // 'deck' | 'summary'
+        summary: null,
+        summarySubTab: 'watchlist', // 'watchlist' | 'watched'
+        winner: null,
+        lastSeenFilm: null,
+        rateTimer: null,
+      };
+
+      const deckViewEl = document.getElementById('deckView');
+      const deckAreaEl = document.getElementById('deckArea');
+      const summaryViewEl = document.getElementById('summaryView');
+      const actionBarEl = document.getElementById('actionBar');
+      const shortlistBadgeEl = document.getElementById('shortlistBadge');
+      const openSummaryBtn = document.getElementById('openSummaryBtn');
+      const modeTabsEl = document.getElementById('modeTabs');
+      const rateToastEl = document.getElementById('rateToast');
+      const rateToastTextEl = document.getElementById('rateToastText');
+      const btnSkip = document.getElementById('btnSkip');
+      const btnSeen = document.getElementById('btnSeen');
+      const btnWatch = document.getElementById('btnWatch');
+      const btnGo = document.getElementById('btnGo');
+      const rateLikeBtn = document.getElementById('rateLikeBtn');
+      const rateDislikeBtn = document.getElementById('rateDislikeBtn');
+
+      function applyTheme() {
+        if (!tg || !tg.themeParams) return;
+        const p = tg.themeParams;
+        const root = document.documentElement.style;
+        if (p.bg_color) root.setProperty('--bg', p.bg_color);
+        if (p.secondary_bg_color) {
+          root.setProperty('--surface', p.secondary_bg_color);
+          root.setProperty('--surface-elevated', p.bg_color || p.secondary_bg_color);
+        }
+        if (p.text_color) root.setProperty('--fg', p.text_color);
+        if (p.hint_color) root.setProperty('--hint', p.hint_color);
+        if (p.button_color) root.setProperty('--accent', p.button_color);
+        if (p.button_text_color) root.setProperty('--accent-fg', p.button_text_color);
+        if (p.destructive_text_color) root.setProperty('--danger', p.destructive_text_color);
+      }
+
+      if (tg) {
+        tg.ready();
+        tg.expand();
+        applyTheme();
+        tg.onEvent('themeChanged', applyTheme);
+        tg.BackButton.onClick(() => {
+          if (state.view === 'summary') {
+            showDeckView();
+          }
+        });
+        tg.MainButton.onClick(() => {
+          if (state.view === 'deck') {
+            openSummary();
+          } else if (state.winner) {
+            tg.close();
+          }
+        });
+      }
+
+      function haptic(type) {
+        if (!tg || !tg.HapticFeedback) return;
+        try {
+          if (type === 'success' || type === 'warning' || type === 'error') {
+            tg.HapticFeedback.notificationOccurred(type);
+          } else {
+            tg.HapticFeedback.impactOccurred(type || 'light');
+          }
+        } catch (_) {}
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function formatRuntime(mins) {
+        if (!mins) return '';
+        if (mins < 60) return mins + ' мин';
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        return m === 0 ? h + ' ч' : h + ' ч ' + m + ' мин';
+      }
+
+      async function api(path, options) {
+        const headers = {
+          'Content-Type': 'application/json',
+          'Authorization': 'tma ' + initData,
+        };
+        const res = await fetch(path, {
+          ...options,
+          headers: { ...headers, ...(options && options.headers ? options.headers : {}) },
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json.error || ('HTTP ' + res.status));
+        }
+        return json;
+      }
+
+      function updateCountersUI() {
+        shortlistBadgeEl.textContent = String(state.shortlistCount);
+        if (tg) {
+          if (state.view === 'deck' && state.shortlistCount > 0) {
+            tg.MainButton.setText('Итоги (' + state.shortlistCount + ')');
+            tg.MainButton.show();
+          } else if (state.view === 'summary' && state.winner) {
+            tg.MainButton.setText('Закрыть и перейти в чат');
+            tg.MainButton.show();
+          } else {
+            tg.MainButton.hide();
+          }
+
+          if (state.view === 'summary') {
+            tg.BackButton.show();
+          } else {
+            tg.BackButton.hide();
+          }
+        }
+      }
+
+      function updateActionButtonsForTopCard() {
+        const topFilm = state.deck[0];
+        if (!topFilm) {
+          actionBarEl.style.opacity = '0.45';
+          actionBarEl.style.pointerEvents = 'none';
+          return;
+        }
+        actionBarEl.style.opacity = '1';
+        actionBarEl.style.pointerEvents = 'auto';
+        if (topFilm.inWatchlist) {
+          btnWatch.textContent = '✓ В списке';
+          btnWatch.classList.add('is-watched-active');
+        } else {
+          btnWatch.textContent = 'В вотчлист';
+          btnWatch.classList.remove('is-watched-active');
+        }
+      }
+
+      function createCardElement(film, isTop) {
+        const card = document.createElement('article');
+        card.className = 'card ' + (isTop ? 'is-top' : 'is-back');
+        card.dataset.id = film.id;
+
+        const metaParts = [];
+        if (film.genres && film.genres.length > 0) metaParts.push(film.genres.slice(0, 3).join(', '));
+        if (film.runtime) metaParts.push(formatRuntime(film.runtime));
+
+        const showOrig =
+          film.originalTitle &&
+          film.originalTitle.trim().toLowerCase() !== film.title.trim().toLowerCase();
+
+        const mediaHtml = film.posterUrl
+          ? `<img src="${escapeHtml(film.posterUrl)}" alt="${escapeHtml(film.title)}" loading="eager" />`
+          : `<div class="card-placeholder" style="background-color: hsl(${film.hue || 210}, 16%, 22%);">
+               <div class="card-placeholder-title">${escapeHtml(film.title)}</div>
+               ${film.year ? `<div class="card-placeholder-year">${film.year}</div>` : ''}
+             </div>`;
+
+        card.innerHTML = `
+          <div class="stamp stamp-go">А давай!</div>
+          <div class="stamp stamp-skip">Дальше</div>
+          <div class="card-media">
+            ${mediaHtml}
+            <div class="card-badges">
+              ${film.year ? `<span class="badge">${film.year}</span>` : '<span></span>'}
+              ${film.tmdbRating ? `<span class="badge">⭐ ${film.tmdbRating}</span>` : ''}
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="card-title-row">
+              <h2 class="card-title">${escapeHtml(film.title)}</h2>
+            </div>
+            ${showOrig ? `<div class="card-orig">${escapeHtml(film.originalTitle)}</div>` : ''}
+            ${metaParts.length > 0 ? `<div class="card-meta">${escapeHtml(metaParts.join('  •  '))}</div>` : ''}
+            ${film.reason ? `<div class="card-reason">🎯 ${escapeHtml(film.reason)}</div>` : ''}
+            ${film.overview ? `<div class="card-overview">${escapeHtml(film.overview)}</div>` : ''}
+            <div class="card-footer-links">
+              ${film.trailerUrl ? `<button type="button" class="trailer-btn" data-url="${escapeHtml(film.trailerUrl)}">▶ Трейлер ↗</button>` : '<span></span>'}
+              ${film.letterboxdUri ? `<button type="button" class="trailer-btn" data-url="${escapeHtml(film.letterboxdUri)}">Letterboxd ↗</button>` : ''}
+            </div>
+          </div>
+        `;
+
+        card.querySelectorAll('.trailer-btn').forEach((btn) => {
+          btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const url = btn.getAttribute('data-url');
+            if (!url) return;
+            if (tg && tg.openLink) {
+              tg.openLink(url);
+            } else {
+              window.open(url, '_blank');
+            }
+          });
+        });
+
+        return card;
+      }
+
+      // Free 2D Physics & Gesture Engine
+      let activePhysics = null;
+
+      function attachCardPhysics(card, backCard, film) {
+        let dragging = false;
+        let pointerId = null;
+        let startX = 0;
+        let startY = 0;
+        let x = 0;
+        let y = 0;
+        let angle = 0;
+        let vx = 0;
+        let vy = 0;
+        let va = 0;
+        let grabRatioY = 0;
+        let thresholdCrossed = false;
+        let samples = [];
+        let rafId = null;
+        let activePointerDownTarget = null;
+
+        const goStamp = card.querySelector('.stamp-go');
+        const skipStamp = card.querySelector('.stamp-skip');
+
+        function applyTransforms() {
+          card.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${angle}deg)`;
+          if (goStamp && skipStamp) {
+            const alphaGo = Math.max(0, Math.min(1, (x - 20) / 75));
+            const alphaSkip = Math.max(0, Math.min(1, (-x - 20) / 75));
+            goStamp.style.opacity = alphaGo.toFixed(3);
+            skipStamp.style.opacity = alphaSkip.toFixed(3);
+          }
+          if (backCard) {
+            const dist = Math.hypot(x, y);
+            const p = Math.min(1, dist / 140);
+            const s = 0.96 + 0.04 * p;
+            const ty = 8 * (1 - p);
+            backCard.style.transform = `scale(${s.toFixed(4)}) translateY(${ty.toFixed(2)}px)`;
+          }
+        }
+
+        function stopAnim() {
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+        }
+
+        function startSpringReturn() {
+          stopAnim();
+          function step() {
+            if (dragging) return;
+            vx = (vx - x * 0.18) * 0.74;
+            vy = (vy - y * 0.18) * 0.74;
+            va = (va - angle * 0.18) * 0.74;
+            x += vx;
+            y += vy;
+            angle += va;
+            applyTransforms();
+
+            if (
+              Math.abs(x) < 0.35 &&
+              Math.abs(y) < 0.35 &&
+              Math.abs(angle) < 0.08 &&
+              Math.abs(vx) < 0.15 &&
+              Math.abs(vy) < 0.15
+            ) {
+              x = 0;
+              y = 0;
+              angle = 0;
+              vx = 0;
+              vy = 0;
+              va = 0;
+              applyTransforms();
+              rafId = null;
+              return;
+            }
+            rafId = requestAnimationFrame(step);
+          }
+          rafId = requestAnimationFrame(step);
+        }
+
+        function flyOut(action, initVxPerFrame, initVyPerFrame) {
+          stopAnim();
+          card.style.pointerEvents = 'none';
+
+          let fx = initVxPerFrame;
+          let fy = initVyPerFrame;
+
+          // Ensure smooth exit along actual drag vector even on calm release
+          if (Math.hypot(fx, fy) < 16) {
+            const dirX = x !== 0 ? x : (action === 'go' ? 1 : -1);
+            const dirY = y;
+            const len = Math.hypot(dirX, dirY) || 1;
+            fx = (dirX / len) * 20;
+            fy = (dirY / len) * 20;
+          }
+
+          const spin = (fx >= 0 ? 1 : -1) * 0.65;
+          const boundW = window.innerWidth + 240;
+          const boundH = window.innerHeight + 240;
+
+          function step() {
+            x += fx;
+            y += fy;
+            angle += spin;
+            applyTransforms();
+
+            if (Math.abs(x) > boundW || Math.abs(y) > boundH) {
+              rafId = null;
+              completeSwipe(action, film);
+              return;
+            }
+            rafId = requestAnimationFrame(step);
+          }
+          rafId = requestAnimationFrame(step);
+        }
+
+        function triggerButtonExit(action) {
+          stopAnim();
+          if (action === 'go') {
+            x = 24;
+            y = -12;
+            angle = 3;
+            flyOut('go', 22, -4);
+          } else if (action === 'skip') {
+            x = -24;
+            y = -10;
+            angle = -3;
+            flyOut('skip', -22, -4);
+          } else {
+            // 'seen' or 'watch' glides cleanly upward
+            x = 0;
+            y = -20;
+            angle = 0;
+            flyOut(action, 0, -24);
+          }
+        }
+
+        card.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          stopAnim();
+          dragging = true;
+          pointerId = e.pointerId;
+          activePointerDownTarget = e.target;
+          card.setPointerCapture(pointerId);
+
+          const rect = card.getBoundingClientRect();
+          const centerY = rect.top + rect.height / 2;
+          grabRatioY = Math.max(-1, Math.min(1, (e.clientY - centerY) / (rect.height / 2 || 1)));
+
+          // Anchor startX/Y relative to current card offset so mid-spring catch works seamlessly
+          startX = e.clientX - x;
+          startY = e.clientY - y;
+          thresholdCrossed = Math.abs(x) >= 90;
+          samples = [{ x: e.clientX, y: e.clientY, t: performance.now() }];
+        });
+
+        card.addEventListener('pointermove', (e) => {
+          if (!dragging || e.pointerId !== pointerId) return;
+          x = e.clientX - startX;
+          y = e.clientY - startY;
+          angle = x * 0.05 * (1 - 0.55 * grabRatioY);
+
+          const now = performance.now();
+          samples.push({ x: e.clientX, y: e.clientY, t: now });
+          while (samples.length > 2 && now - samples[0].t > 70) {
+            samples.shift();
+          }
+
+          if (!thresholdCrossed && Math.abs(x) >= 90) {
+            thresholdCrossed = true;
+            haptic('light');
+          } else if (thresholdCrossed && Math.abs(x) < 82) {
+            thresholdCrossed = false;
+          }
+
+          applyTransforms();
+        });
+
+        function handleRelease(e) {
+          if (!dragging || e.pointerId !== pointerId) return;
+          dragging = false;
+          try {
+            card.releasePointerCapture(pointerId);
+          } catch (_) {}
+
+          const now = performance.now();
+          const recent = samples.find((s) => now - s.t <= 80) || samples[0];
+          const dt = Math.max(8, now - recent.t);
+          const relVx = (e.clientX - recent.x) / dt; // px/ms
+          const relVy = (e.clientY - recent.y) / dt;
+
+          // Check tap on overview to expand/collapse
+          if (
+            Math.hypot(x, y) < 6 &&
+            activePointerDownTarget &&
+            activePointerDownTarget.closest &&
+            activePointerDownTarget.closest('.card-overview')
+          ) {
+            activePointerDownTarget.closest('.card-overview').classList.toggle('expanded');
+            x = 0;
+            y = 0;
+            angle = 0;
+            applyTransforms();
+            return;
+          }
+
+          const passedDistance = Math.abs(x) >= 90;
+          const passedFlick =
+            Math.abs(relVx) > 0.65 && Math.abs(x) > 35 && Math.sign(relVx) === Math.sign(x);
+
+          if (passedDistance || passedFlick) {
+            const action = x > 0 ? 'go' : 'skip';
+            haptic(action === 'go' ? 'success' : 'medium');
+            flyOut(action, relVx * 16.6, relVy * 16.6);
+          } else {
+            vx = relVx * 8;
+            vy = relVy * 8;
+            va = 0;
+            startSpringReturn();
+          }
+        }
+
+        card.addEventListener('pointerup', handleRelease);
+        card.addEventListener('pointercancel', handleRelease);
+
+        activePhysics = {
+          triggerButtonExit,
+          destroy: stopAnim,
+        };
+      }
+
+      function renderDeck() {
+        if (activePhysics) {
+          activePhysics.destroy();
+          activePhysics = null;
+        }
+        deckAreaEl.innerHTML = '';
+
+        if (state.loadingDeck && state.deck.length === 0) {
+          deckAreaEl.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-title">Подбираю фильмы…</div>
+              <div class="empty-sub">Загружаем карточки из вашего профиля и TMDB.</div>
+            </div>
+          `;
+          updateActionButtonsForTopCard();
+          return;
+        }
+
+        if (state.deck.length === 0) {
+          deckAreaEl.innerHTML = `
+            <div class="empty-state">
+              <div class="empty-title">Карточки закончились</div>
+              <div class="empty-sub">Переключите режим или откройте итоги, чтобы выбрать фильм на вечер.</div>
+              ${state.shortlistCount > 0
+                ? `<button class="btn-primary" id="emptySummaryBtn">Открыть итоги (${state.shortlistCount})</button>`
+                : `<button class="btn-primary" id="emptyResetBtn">Загрузить ещё</button>`}
+            </div>
+          `;
+          const sBtn = document.getElementById('emptySummaryBtn');
+          if (sBtn) sBtn.addEventListener('click', openSummary);
+          const rBtn = document.getElementById('emptyResetBtn');
+          if (rBtn) rBtn.addEventListener('click', () => loadDeck(true));
+          updateActionButtonsForTopCard();
+          return;
+        }
+
+        const topFilm = state.deck[0];
+        const backFilm = state.deck[1] || null;
+
+        let backCard = null;
+        if (backFilm) {
+          backCard = createCardElement(backFilm, false);
+          deckAreaEl.appendChild(backCard);
+        }
+
+        const topCard = createCardElement(topFilm, true);
+        deckAreaEl.appendChild(topCard);
+        attachCardPhysics(topCard, backCard, topFilm);
+        updateActionButtonsForTopCard();
+      }
+
+      function showRateToast(film) {
+        state.lastSeenFilm = film;
+        rateToastTextEl.textContent = 'Оценить «' + film.title + '»?';
+        rateToastEl.classList.remove('hidden');
+        if (state.rateTimer) clearTimeout(state.rateTimer);
+        state.rateTimer = setTimeout(() => {
+          rateToastEl.classList.add('hidden');
+          state.lastSeenFilm = null;
+        }, 4200);
+      }
+
+      function completeSwipe(action, film) {
+        // Remove top film from local deck immediately
+        state.deck = state.deck.filter((f) => f.id !== film.id);
+        state.seenClientIds.add(film.id);
+
+        if (action === 'go') {
+          state.shortlistCount++;
+        } else if (action === 'seen') {
+          showRateToast(film);
+        }
+
+        updateCountersUI();
+        renderDeck();
+
+        // Send decision to backend
+        api('/api/decision', {
+          method: 'POST',
+          body: JSON.stringify({
+            film_id: film.id,
+            action,
+            film,
+          }),
+        })
+          .then((res) => {
+            if (typeof res.shortlistCount === 'number') {
+              state.shortlistCount = res.shortlistCount;
+              updateCountersUI();
+            }
+          })
+          .catch(() => {});
+
+        // Prefetch more cards when <= 2 left
+        if (state.deck.length <= 2 && !state.loadingDeck) {
+          loadDeck(false);
+        }
+      }
+
+      async function loadDeck(resetBeforeLoad) {
+        if (state.loadingDeck) return;
+        state.loadingDeck = true;
+        if (resetBeforeLoad) {
+          state.deck = [];
+          renderDeck();
+        }
+
+        try {
+          const excludeIds = [
+            ...state.seenClientIds,
+            ...state.deck.map((f) => f.id),
+          ].slice(-60);
+          const qs = new URLSearchParams({
+            mode: state.mode,
+            limit: '8',
+          });
+          if (excludeIds.length > 0) {
+            qs.set('exclude', excludeIds.join(','));
+          }
+
+          const data = await api('/api/deck?' + qs.toString(), { method: 'GET' });
+          state.shortlistCount = data.shortlistCount || 0;
+
+          const existingIds = new Set(state.deck.map((f) => f.id));
+          for (const film of data.films || []) {
+            if (!existingIds.has(film.id)) {
+              state.deck.push(film);
+              existingIds.add(film.id);
+            }
+          }
+          updateCountersUI();
+        } catch (err) {
+          if (state.deck.length === 0) {
+            deckAreaEl.innerHTML = `
+              <div class="empty-state">
+                <div class="empty-title">Не удалось загрузить колоду</div>
+                <div class="empty-sub">${escapeHtml(err.message)}</div>
+                <button class="btn-primary" id="retryLoadBtn">Повторить</button>
+              </div>
+            `;
+            const retry = document.getElementById('retryLoadBtn');
+            if (retry) retry.addEventListener('click', () => loadDeck(true));
+          }
+        } finally {
+          state.loadingDeck = false;
+          if (state.deck.length > 0) {
+            renderDeck();
+          }
+        }
+      }
+
+      function showDeckView() {
+        state.view = 'deck';
+        state.winner = null;
+        deckViewEl.classList.remove('hidden');
+        summaryViewEl.classList.remove('active');
+        updateCountersUI();
+        renderDeck();
+      }
+
+      async function openSummary() {
+        state.view = 'summary';
+        deckViewEl.classList.add('hidden');
+        summaryViewEl.classList.add('active');
+        summaryViewEl.innerHTML = `<div class="section-card">Загружаю итоги…</div>`;
+        updateCountersUI();
+
+        try {
+          const data = await api('/api/summary', { method: 'GET' });
+          state.summary = data;
+          state.shortlistCount = data.counts.shortlist;
+          updateCountersUI();
+          renderSummary();
+        } catch (err) {
+          summaryViewEl.innerHTML = `
+            <div class="section-card">
+              <div>Ошибка загрузки: ${escapeHtml(err.message)}</div>
+              <button class="btn-secondary" id="backFromErr">Вернуться к карточкам</button>
+            </div>
+          `;
+          document.getElementById('backFromErr').addEventListener('click', showDeckView);
+        }
+      }
+
+      function renderSummary() {
+        const s = state.summary;
+        if (!s) return;
+
+        let html = '';
+
+        if (state.winner) {
+          const w = state.winner;
+          const meta = [
+            w.year,
+            w.genres && w.genres.slice(0, 2).join(', '),
+            w.runtime ? formatRuntime(w.runtime) : '',
+            w.tmdbRating ? '⭐ ' + w.tmdbRating : '',
+          ]
+            .filter(Boolean)
+            .join(' • ');
+
+          html += `
+            <div class="winner-card">
+              <div class="winner-tag">Выбран фильм на вечер</div>
+              <div style="font-size: 19px; font-weight: 800;">${escapeHtml(w.title)}</div>
+              ${meta ? `<div class="list-row-sub">${escapeHtml(meta)}</div>` : ''}
+              <div style="font-size: 13px; color: var(--fg);">Карточка отправлена вам в чат бота.</div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                ${tg ? `<button class="btn-primary" id="closeAppBtn" style="flex:1;">Закрыть и в чат</button>` : ''}
+                <button class="btn-secondary" id="pickAgainBtn">Выбрать другой</button>
+              </div>
+            </div>
+          `;
+        }
+
+        html += `<div class="section-card">
+          <div class="section-header">
+            <span>🍿 Отобрано («А давай!»): ${s.shortlist.length}</span>
+          </div>`;
+
+        if (s.shortlist.length === 0) {
+          html += `<div class="list-row-sub">Пока ни одного фильма. Смахните карточки вправо!</div>`;
+        } else {
+          html += `<div style="display:flex; gap:8px;">
+            <button class="btn-primary" id="pickRandomBtn" style="flex:1;">🎲 Случайный выбор</button>
+            <button class="btn-secondary" id="resetDeckBtn">Сбросить</button>
+          </div>`;
+          html += '<div>';
+          for (const item of s.shortlist) {
+            html += `
+              <div class="list-row">
+                <div class="list-row-info">
+                  <div class="list-row-title">${escapeHtml(item.title)}</div>
+                  <div class="list-row-sub">${item.year || ''} ${item.tmdbRating ? '• ⭐ ' + item.tmdbRating : ''}</div>
+                </div>
+                <button class="mini-pick-btn" data-pick-id="${escapeHtml(item.id)}">Выбрать</button>
+              </div>
+            `;
+          }
+          html += '</div>';
+        }
+        html += '</div>';
+
+        const activeList = state.summarySubTab === 'watchlist' ? s.watchlist : s.watched;
+        html += `
+          <div class="section-card">
+            <div class="summary-tabs">
+              <button class="summary-tab ${state.summarySubTab === 'watchlist' ? 'active' : ''}" data-sub="watchlist">В вотчлисте (${s.counts.watchlist})</button>
+              <button class="summary-tab ${state.summarySubTab === 'watched' ? 'active' : ''}" data-sub="watched">Просмотрено (${s.counts.watched})</button>
+            </div>
+            <div>
+              ${activeList.length === 0
+                ? '<div class="list-row-sub">Список пуст</div>'
+                : activeList.slice(0, 15).map((m) => `
+                    <div class="list-row">
+                      <div class="list-row-info">
+                        <div class="list-row-title">${m.reaction === 'like' ? '👍 ' : m.reaction === 'dislike' ? '👎 ' : ''}${escapeHtml(m.title)}</div>
+                        <div class="list-row-sub">${m.year || ''}</div>
+                      </div>
+                    </div>
+                  `).join('')}
+            </div>
+          </div>
+          <button class="btn-secondary" id="backToDeckBtn">← Вернуться к карточкам</button>
+        `;
+
+        summaryViewEl.innerHTML = html;
+
+        const closeBtn = document.getElementById('closeAppBtn');
+        if (closeBtn && tg) closeBtn.addEventListener('click', () => tg.close());
+
+        const pickAgainBtn = document.getElementById('pickAgainBtn');
+        if (pickAgainBtn) pickAgainBtn.addEventListener('click', () => handlePick(undefined));
+
+        const pickRandomBtn = document.getElementById('pickRandomBtn');
+        if (pickRandomBtn) pickRandomBtn.addEventListener('click', () => handlePick(undefined));
+
+        const resetBtn = document.getElementById('resetDeckBtn');
+        if (resetBtn) resetBtn.addEventListener('click', handleReset);
+
+        const backBtn = document.getElementById('backToDeckBtn');
+        if (backBtn) backBtn.addEventListener('click', showDeckView);
+
+        summaryViewEl.querySelectorAll('[data-pick-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            handlePick(btn.getAttribute('data-pick-id'));
+          });
+        });
+
+        summaryViewEl.querySelectorAll('[data-sub]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.summarySubTab = btn.getAttribute('data-sub');
+            renderSummary();
+          });
+        });
+      }
+
+      async function handlePick(filmId) {
+        haptic('medium');
+        try {
+          const res = await api('/api/pick', {
+            method: 'POST',
+            body: JSON.stringify(filmId ? { film_id: filmId } : {}),
+          });
+          state.winner = res.winner;
+          haptic('success');
+          updateCountersUI();
+          renderSummary();
+        } catch (err) {
+          haptic('error');
+          if (tg && tg.showAlert) tg.showAlert(err.message);
+        }
+      }
+
+      async function handleReset() {
+        haptic('light');
+        try {
+          await api('/api/reset', { method: 'POST', body: '{}' });
+          state.shortlistCount = 0;
+          state.seenClientIds.clear();
+          state.winner = null;
+          showDeckView();
+          loadDeck(true);
+        } catch (_) {}
+      }
+
+      // Wire action bar buttons
+      btnSkip.addEventListener('click', () => {
+        if (!activePhysics) return;
+        haptic('light');
+        activePhysics.triggerButtonExit('skip');
+      });
+      btnGo.addEventListener('click', () => {
+        if (!activePhysics) return;
+        haptic('success');
+        activePhysics.triggerButtonExit('go');
+      });
+      btnSeen.addEventListener('click', () => {
+        if (!activePhysics) return;
+        haptic('light');
+        activePhysics.triggerButtonExit('seen');
+      });
+      btnWatch.addEventListener('click', () => {
+        if (!activePhysics) return;
+        haptic('light');
+        activePhysics.triggerButtonExit('watch');
+      });
+
+      function sendQuickReaction(reaction) {
+        const film = state.lastSeenFilm;
+        if (!film) return;
+        haptic('success');
+        rateToastEl.classList.add('hidden');
+        if (state.rateTimer) clearTimeout(state.rateTimer);
+        state.lastSeenFilm = null;
+        api('/api/decision', {
+          method: 'POST',
+          body: JSON.stringify({
+            film_id: film.id,
+            action: 'seen',
+            reaction,
+            film,
+          }),
+        }).catch(() => {});
+      }
+
+      rateLikeBtn.addEventListener('click', () => sendQuickReaction('like'));
+      rateDislikeBtn.addEventListener('click', () => sendQuickReaction('dislike'));
+
+      openSummaryBtn.addEventListener('click', () => {
+        if (state.view === 'summary') {
+          showDeckView();
+        } else {
+          openSummary();
+        }
+      });
+
+      modeTabsEl.querySelectorAll('.mode-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const newMode = tab.getAttribute('data-mode');
+          if (newMode === state.mode && state.view === 'deck') return;
+          modeTabsEl.querySelectorAll('.mode-tab').forEach((t) => t.classList.remove('active'));
+          tab.classList.add('active');
+          state.mode = newMode;
+          if (state.view === 'summary') {
+            showDeckView();
+          }
+          loadDeck(true);
+        });
+      });
+
+      // Boot
+      loadDeck(true);
+    })();
+  </script>
+</body>
+</html>

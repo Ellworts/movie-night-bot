@@ -57,6 +57,24 @@ export interface ISelectedEntry {
   notificationSent: boolean;
 }
 
+export interface IDeckShortlistEntry {
+  id: string;
+  title: string;
+  originalTitle: string | null;
+  year: number | null;
+  genres: string[];
+  genreIds: number[];
+  runtime: number | null;
+  tmdbRating: number | null;
+  overview: string | null;
+  posterUrl: string | null;
+  trailerUrl: string | null;
+  letterboxdUri: string | null;
+  tmdbId: number | null;
+  hue: number;
+  addedAt: Date;
+}
+
 export interface IUser extends Document {
   _id: Types.ObjectId;
   telegramId: number;
@@ -65,6 +83,7 @@ export interface IUser extends Document {
   watchlist: IWatchlistEntry[];
   watched: IWatchedEntry[];
   selected: ISelectedEntry[];
+  deckShortlist?: IDeckShortlistEntry[];
   tasteProfile?: ITasteProfile;
 }
 
@@ -147,6 +166,27 @@ const SelectedEntrySchema = new Schema<ISelectedEntry>(
   { _id: false }
 );
 
+const DeckShortlistEntrySchema = new Schema<IDeckShortlistEntry>(
+  {
+    id: { type: String, required: true },
+    title: { type: String, required: true },
+    originalTitle: { type: String, default: null },
+    year: { type: Number, default: null },
+    genres: { type: [String], default: [] },
+    genreIds: { type: [Number], default: [] },
+    runtime: { type: Number, default: null },
+    tmdbRating: { type: Number, default: null },
+    overview: { type: String, default: null },
+    posterUrl: { type: String, default: null },
+    trailerUrl: { type: String, default: null },
+    letterboxdUri: { type: String, default: null },
+    tmdbId: { type: Number, default: null },
+    hue: { type: Number, default: 210 },
+    addedAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const UserSchema = new Schema<IUser>(
   {
     telegramId: { type: Number, required: true, unique: true, index: true },
@@ -166,6 +206,7 @@ const UserSchema = new Schema<IUser>(
     watchlist: { type: [WatchlistEntrySchema], default: [] },
     watched: { type: [WatchedEntrySchema], default: [] },
     selected: { type: [SelectedEntrySchema], default: [] },
+    deckShortlist: { type: [DeckShortlistEntrySchema], default: [] },
     tasteProfile: { type: TasteProfileSchema, default: undefined },
   },
   { versionKey: false }

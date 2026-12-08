@@ -15,6 +15,7 @@ async function bootstrap(): Promise<void> {
   databaseCleanupService.startPeriodicCleanup();
 
   const bot = createBot();
+  keepAliveService.setTelegramApi(bot.api);
 
   // Initialize delayed feedback scheduler (BullMQ if Redis configured, or persistent MongoDB poller)
   await feedbackQueueManager.init(bot.api);
@@ -23,6 +24,7 @@ async function bootstrap(): Promise<void> {
   await bot.api
     .setMyCommands([
       { command: 'start', description: 'Главное меню и начало работы' },
+      { command: 'movie', description: 'Выбрать фильм свайпами (Mini App)' },
       { command: 'foryou', description: 'Персональные рекомендации' },
       { command: 'recommend', description: 'Случайный фильм из вашего Watchlist' },
       { command: 'random', description: 'Случайный фильм вне Watchlist (по фильтрам)' },

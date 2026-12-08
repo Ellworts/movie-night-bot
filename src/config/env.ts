@@ -43,3 +43,16 @@ export const env: EnvConfig =
         NODE_ENV: 'test',
       }
     : loadEnv();
+
+/**
+ * Returns the HTTPS URL for the Telegram Mini App (`/app`), or `null` if no HTTPS origin is configured.
+ */
+export function getMiniAppUrl(): string | null {
+  const base = (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (!base.toLowerCase().startsWith('https://')) {
+    return null;
+  }
+  return `${base}/app`;
+}

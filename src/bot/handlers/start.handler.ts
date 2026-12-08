@@ -1,5 +1,6 @@
 import { Bot, Context } from 'grammy';
 import { InlineKeyboardMarkup } from 'grammy/types';
+import { getMiniAppUrl } from '../../config/env';
 import { historyService } from '../../services/history.service';
 import { tasteService } from '../../services/taste.service';
 import { userService } from '../../services/user.service';
@@ -9,8 +10,15 @@ import { formatMainMenuHtml, MainMenuStats } from '../formatters';
 export const TMDB_ATTRIBUTION_TEXT =
   'This product uses the TMDB API but is not endorsed or certified by TMDB.';
 
-export function buildMainMenuKeyboard(): InlineKeyboardMarkup {
-  return new SmartKeyboard()
+export function buildMainMenuKeyboard(
+  miniAppUrl: string | null = getMiniAppUrl()
+): InlineKeyboardMarkup {
+  const kb = new SmartKeyboard();
+  if (miniAppUrl) {
+    kb.webApp('🃏 Свайпы (Mini App)', miniAppUrl).row('center');
+  }
+
+  return kb
     .callback('🎯 Для вас', 'rec:smart')
     .row('center')
     .callback('📋 Из Watchlist', 'rec:next')
@@ -92,10 +100,33 @@ export function registerStartHandlers(bot: Bot<Context>): void {
     });
   });
 
+  bot.command('movie', async (ctx) => {
+    const miniAppUrl = getMiniAppUrl();
+    if (!miniAppUrl) {
+      const kb = new SmartKeyboard().callback('⬅️ В меню', 'nav:menu').toMarkup();
+      await ctx.reply(
+        '⚠️ Telegram Mini App требует публичный <b>HTTPS</b>-адрес (задайте <code>PUBLIC_URL</code> с <code>https://...</code> или запустите на Render).',
+        { parse_mode: 'HTML', reply_markup: kb }
+      );
+      return;
+    }
+
+    const kb = new SmartKeyboard()
+      .webApp('🃏 Открыть колоду фильмов', miniAppUrl)
+      .row('center')
+      .callback('⬅️ В меню', 'nav:menu')
+      .toMarkup();
+    await ctx.reply(
+      '🃏 <b>Выбор фильма свайпами</b>\n\nСмахивайте карточки вправо («А давай!»), влево («Следующий») и выбирайте случайного победителя из отобранных:',
+      { parse_mode: 'HTML', reply_markup: kb }
+    );
+  });
+
   bot.command('help', async (ctx) => {
     const text = [
       '📖 <b>Команды:</b>',
       '',
+      '/movie — Выбрать фильм свайпами (Mini App)',
       '/foryou — Персональные рекомендации',
       '/recommend — Фильм из вашего Watchlist (Letterboxd + Бот)',
       '/random — Случайный фильм (TMDB)',

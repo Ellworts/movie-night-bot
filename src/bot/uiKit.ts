@@ -15,7 +15,7 @@ interface RichRowEntry {
   align: ButtonAlign;
   buttons: Array<{
     text: string;
-    type: 'callback_data' | 'url' | 'copy_text' | 'disabled';
+    type: 'callback_data' | 'url' | 'web_app' | 'copy_text' | 'disabled';
     payload?: string;
     style?: ButtonStyle;
     disabled?: boolean;
@@ -86,6 +86,25 @@ export class SmartKeyboard {
     this.currentRichRow().buttons.push({
       text,
       type: 'url',
+      payload: url,
+      style: options?.style,
+    });
+    return this;
+  }
+
+  /**
+   * Adds a Web App (Telegram Mini App) button.
+   */
+  public webApp(text: string, url: string, options?: BotApi103ButtonOptions): this {
+    if (options?.disabled) {
+      return this.disabled(text, options);
+    }
+
+    this.kb.webApp(text, url);
+    this.applyCommonModifiers(options);
+    this.currentRichRow().buttons.push({
+      text,
+      type: 'web_app',
       payload: url,
       style: options?.style,
     });
